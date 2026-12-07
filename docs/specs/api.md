@@ -1,0 +1,24 @@
+# Contratos de servicios
+
+Flutter envía comandos por `MethodChannel('geoalarm/native')` y observa instantáneas por `EventChannel('geoalarm/trip')`. Las coordenadas se expresan en grados, las distancias y radios en metros, y las marcas de historial en milisegundos Unix.
+
+| Método | Entrada | Resultado |
+|---|---|---|
+| `snapshot` | — | Instantánea actual. El canal de eventos emite al suscribirse y al cambiar el seguimiento. |
+| `locate` | — | `latitude`, `longitude`, `validForMs` o error cuando Android carece de permiso, GPS o una lectura vigente. |
+| `start` | `name`, `latitude`, `longitude`, `radius` | Instantánea tras iniciar el servicio y registrar la escucha. Si hay un viaje abierto devuelve `trip_busy`. |
+| `cancel`, `acknowledge` | `id` de viaje | Instantánea tras aplicar la transición correspondiente al identificador. |
+| `list` | `kind` = `alarms`, `favorites` o `history` | Filas SQLite en orden descendente por id. |
+| `save` | `kind` y campos de destino. `id` entero opcional para editar alarmas o favoritos. Para `history`, `phase` = `completed` o `cancelled`. | `id` entero. Guardar historial desde Flutter crea un cierre simulado. |
+| `delete` | `kind` = `alarms` o `favorites`, `id` entero | Sin valor. |
+| `settings`, `saveSettings` | Sin argumentos para leer. Para actualizar acepta `sound` y `vibration` booleanos, y `theme` = `system`, `light` o `dark`. | Preferencias vigentes. |
+| `search` | `query` de 2 a 200 caracteres | Hasta ocho mapas con `name`, `latitude`, `longitude`. |
+| `openSettings` | — | Abre los ajustes Android de GeoAlarm. |
+
+Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `cancelled`) y `gps` (`waiting`, `available`, `stale`, `disabled`, `permission`). Los viajes incluyen `id`, `name` y `destination`. Durante el monitoreo, `distance`, `latitude` y `longitude` son anulables y se descartan al caducar la posición. Android conserva la llegada pendiente en SQLite.
+
+## Plataformas y proveedores
+
+- **LocationManager** entrega posiciones por GPS al servicio declarado como `location`. La detección se ejecuta en Android desde que inicia el servicio. [Tipos de servicio en primer plano](https://developer.android.com/develop/background-work/services/fgs/service-types)
+- **Android Geocoder** resuelve el texto confirmado por el usuario con el proveedor del dispositivo. Puede usar Internet y remitir el texto consultado a dicho proveedor. [API de Geocoder](https://developer.android.com/reference/android/location/Geocoder)
+- **OpenStreetMap** entrega teselas por HTTPS. La app identifica el cliente con `com.geoalarm.geoalarm`, enlaza la atribución y usa la caché nativa de flutter_map. [Política de teselas](https://operations.osmfoundation.org/policies/tiles/) · [Caché de flutter_map](https://docs.fleaflet.dev/layers/raster-tile-layer/caching)

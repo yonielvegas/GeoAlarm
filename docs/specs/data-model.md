@@ -1,0 +1,14 @@
+# Modelo de datos
+
+SQLite local `geoalarm.db`, versión 1. La implementación reside en `TripStore.kt`.
+
+| Tabla | Campos |
+|---|---|
+| `alarms` | `id`, `name`, `latitude`, `longitude`, `radius`. Una fila guardada representa una alarma configurada. |
+| `favorites` | `id`, `name`, `latitude`, `longitude`, `radius`. Conserva el radio de uso habitual. |
+| `history` | `id` y copia independiente de los datos del destino, `phase`, `startedAt`, `endedAt` y bandera `simulated`. |
+| `preferences` | Fila única con `sound`, `vibration`, `theme`. Valores iniciales habilitado, habilitada y sistema. |
+
+Un índice parcial admite un solo viaje abierto (`active` o `triggered`). Las transiciones actualizan únicamente la fila cuyo identificador y fase anterior coinciden. El historial permanece al editar o eliminar la alarma. Las preferencias de alerta se leen al iniciar el viaje. Las posiciones GPS y su tiempo monotónico viven en memoria mientras se monitorea. El manifiesto deshabilita las copias automáticas de la app.
+
+La simulación crea su entrada al cerrar el recorrido y registra en ese momento ambas marcas de tiempo.
