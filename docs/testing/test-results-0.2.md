@@ -8,7 +8,7 @@
 | Regresión de navegación | Inspección del mapa y controles en pantalla de 320 × 640. Se creó y activó una alarma desde su favorito. |
 | Llegada con red apagada | Con la actividad fuera de primer plano en Android 16 emulado, la posición GPS inyectada pasó al interior. Android registró el canal de llegada con importancia 4, MediaPlayer en estado started con USAGE_ALARM y una solicitud de vibración con uso ALARM. Se detuvo la alerta desde la app. |
 | Reinicio | Con ubicación en segundo plano concedida, el emulador tardó en entregar BOOT_COMPLETED. Se comprobó después un servicio foreground iniciado por ese evento y entregas del proveedor GPS mientras el launcher seguía visible. |
-| APK release | Certificado Android Debug verificado e instalación aplicada en Android 16 emulado. El candidato 0.2 abrió y permitió el flujo de prueba. ADB se interrumpió al intentar abrir la copia final. |
+| APK release | Certificado Android Debug verificado. La copia final se instaló y abrió en Android 16. Se recuperó el emulador con Vulkan deshabilitado en el emulador, conservando el mismo APK. |
 | Teléfono físico | Pendientes la percepción de sonido y vibración, un recorrido real con pantalla apagada y el reinicio en hardware. El proveedor Android de búsqueda puede variar por dispositivo. |
 
 SHA-256 del APK local: `1ae9a259df86b46175ed17c36d105db8e455248c9ba86ce461342117c6ed7362`.
