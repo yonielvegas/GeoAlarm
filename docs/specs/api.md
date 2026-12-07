@@ -15,7 +15,7 @@ Flutter envía comandos por `MethodChannel('geoalarm/native')` y observa instant
 | `search` | `query` de 2 a 200 caracteres | Hasta ocho mapas con `name`, `latitude`, `longitude`. |
 | `openSettings` | — | Abre los ajustes Android de GeoAlarm. |
 
-Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `cancelled`) y `gps` (`waiting`, `available`, `stale`, `disabled`, `permission`). Los viajes incluyen `id`, `name` y `destination`. Durante el monitoreo, `distance`, `latitude` y `longitude` son anulables y se descartan al caducar la posición. Android conserva la llegada pendiente en SQLite.
+Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `cancelled`) y `gps` (`waiting`, `available`, `stale`, `disabled`, `permission`, `storage_error`). Los viajes incluyen `id`, `name` y `destination`. Durante el monitoreo, `distance`, `latitude` y `longitude` son anulables y se descartan al caducar la posición. Android conserva la llegada pendiente en SQLite. Si la escritura falla, el servicio permite detener la alerta y publica `storage_error`; el cierre puede quedar fuera del historial.
 
 ## Plataformas y proveedores
 
