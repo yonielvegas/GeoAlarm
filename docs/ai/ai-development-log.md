@@ -55,3 +55,12 @@ Gradle connectedDebugAndroidTest en Android 16 ejecutó tres casos de SQLite con
 - Archivos: TripService.kt, MainActivity.kt, alarm_page.dart, NotificationTransitionTest.kt e informe Android.
 - Resultado: 17 pruebas de Dart y widgets y 5 casos Android instrumentados. El XML reportó 3,227 s en API 36, sin fallas ni errores. El cierre puede faltar en el historial si SQLite no permite escribir.
 - Evidencia: PR #4 y revisión 999f867, informe en docs/testing/android-api36.xml. APK verificado e instalado con SHA-256 c59c3017d826ef2cf84e82ef32eae0d03a0a04c05824b13b831e816b7540691e. Las pruebas físicas requieren el teléfono del director.
+
+## 2026-12-07T13:51:59.8804890-05:00 · Revisión humana y GeoAlarm 0.2
+
+- Responsables. Lagrange rediseñó Flutter. Nietzsche trabajó SQLite y reglas de calendario. Planck implementó el servicio. El orquestador integró búsqueda, migración de favoritos, permisos, reinicio, icono, tono y validación.
+- Herramientas. Habilidad UX/UI existente del proyecto, ImageGen, Kotlin, Flutter, AndroidJUnitRunner, ADB, emulador y Git. Los agentes recibieron alcances de archivos separados.
+- Instrucción. Corregir navegación y diseño, mover favoritos al flujo de alarma, programar días y verificar alertas y funcionamiento sin la actividad visible.
+- Resultados. 18 pruebas Flutter y 10 casos Android aprobados. Se observó llegada semanal sin red, MediaPlayer en USAGE_ALARM, vibración solicitada y reanudación después de BOOT_COMPLETED con permiso de fondo. El primer intervalo de espera de reinicio fue insuficiente; logcat y dumpsys confirmaron el arranque posterior.
+- Evidencia. docs/testing/test-results-0.2.md, docs/testing/android-api36-0.2.xml y APK con SHA-256 1ae9a259df86b46175ed17c36d105db8e455248c9ba86ce461342117c6ed7362. Los PR #4 y #5 y los issues #1 a #3 conservan la trazabilidad.
+- Intervención humana. La revisión del usuario identificó el rediseño, la coherencia de la programación y una falla de alertas. Pendientes las pruebas físicas.

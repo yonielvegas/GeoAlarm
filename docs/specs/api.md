@@ -22,3 +22,11 @@ Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `c
 - **LocationManager** entrega posiciones por GPS al servicio declarado como `location`. La detección se ejecuta en Android desde que inicia el servicio. [Tipos de servicio en primer plano](https://developer.android.com/develop/background-work/services/fgs/service-types)
 - **Android Geocoder** resuelve el texto confirmado por el usuario con el proveedor del dispositivo. Puede usar Internet y remitir el texto consultado a dicho proveedor. [API de Geocoder](https://developer.android.com/reference/android/location/Geocoder)
 - **OpenStreetMap** entrega teselas por HTTPS. La app identifica el cliente con `com.geoalarm.geoalarm`, enlaza la atribución y usa la caché nativa de flutter_map. [Política de teselas](https://operations.osmfoundation.org/policies/tiles/) · [Caché de flutter_map](https://docs.fleaflet.dev/layers/raster-tile-layer/caching)
+
+## Extensiones de 0.2
+
+- La colección alarms añade destinationLabel, enabled, days, favorite, sound, vibration, pausedDate, createdAt, updatedAt y activeToday. days usa los bits 0–6 de lunes a domingo. pausedDate usa la fecha ISO local.
+- save acepta los metadatos editables y devuelve el identificador. setAlarmState recibe id y mode con valores enable, today y always. Las alarmas nuevas empiezan inactivas.
+- monitoringStatus devuelve running, location, gps, notifications y background. openNotificationSettings y openBackgroundSettings abren los ajustes de Android correspondientes.
+- settings guarda arrivalNotification. El canal de llegada es independiente del aviso persistente del servicio.
+- search acepta latitud y longitud opcionales para sesgo local y devuelve address además del nombre y las coordenadas.

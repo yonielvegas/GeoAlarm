@@ -12,3 +12,7 @@ SQLite local `geoalarm.db`, versión 1. La implementación reside en `TripStore.
 Un índice parcial admite un solo viaje abierto (`active` o `triggered`). Las transiciones actualizan únicamente la fila cuyo identificador y fase anterior coinciden. El historial permanece al editar o eliminar la alarma. Las preferencias de alerta se leen al iniciar el viaje. Las posiciones GPS y su tiempo monotónico viven en memoria mientras se monitorea. El manifiesto deshabilita las copias automáticas de la app.
 
 La simulación crea su entrada al cerrar el recorrido y registra en ese momento ambas marcas de tiempo.
+
+## SQLite v2
+
+alarms guarda la etiqueta del destino, estado habilitado, máscara semanal, favorito, sonido, vibración, fecha de pausa y marcas de tiempo. alarm_claims guarda el par alarmId y fecha local para deduplicar las llegadas. preferences añade arrivalNotification. Los favoritos v1 se vinculan por coordenadas a las alarmas existentes o se importan como alarmas inactivas. Véase [alarmas semanales](alarmas-semanales.md).

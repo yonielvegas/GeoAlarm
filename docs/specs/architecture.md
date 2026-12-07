@@ -13,3 +13,5 @@ El prototipo separa el cálculo geográfico y el monitor en [geofence.dart](../.
 - Las teselas y la búsqueda pueden fallar sin impedir que el servicio evalúe un destino ya configurado con GPS válido.
 
 Véanse el [diagrama final](../architecture/diagrama-final.md), el [modelo SQLite](data-model.md) y los [contratos](api.md).
+
+Desde 0.2, el servicio evalúa los destinos elegibles según el día local y la configuración SQLite. El receptor AlarmBootReceiver intenta restaurar la supervisión si el permiso de ubicación en segundo plano está concedido. PanamaSearch.kt aplica límites y prioridad local al geocodificador Android. Véase [alarmas semanales](alarmas-semanales.md).

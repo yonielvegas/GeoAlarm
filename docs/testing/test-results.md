@@ -21,3 +21,5 @@ Entorno local Windows, Flutter 3.50.2, Dart 3.14.2, JDK 17 y Android SDK 36. Emu
 SHA-256 del APK local: `c59c3017d826ef2cf84e82ef32eae0d03a0a04c05824b13b831e816b7540691e`.
 
 Para reproducir los casos físicos y registrar evidencia, véase el [plan de pruebas](test-plan.md). Incidencias relacionadas del SDK: [registro de plugins al compilar sin pub](https://github.com/flutter/flutter/issues/169336) y [comparador de integración sin DDS](https://github.com/flutter/flutter/issues/187984).
+
+La iteración posterior se registra en [resultados de GeoAlarm 0.2](test-results-0.2.md).

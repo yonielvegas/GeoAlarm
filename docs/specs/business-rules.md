@@ -14,3 +14,5 @@
 El motor Dart distingue `idle`, `monitoring`, `triggered`, `completed` y `cancelled`. Android calcula Haversine por separado y descarta lecturas de más de 20 segundos o con precisión reportada mayor que 100 m. Para disparar exige además precisión de hasta la mitad del radio.
 
 Cada acción de notificación valida el identificador y la fase del viaje. Una cancelación atrasada conserva la alerta de llegada. Si SQLite falla durante el disparo, el servicio conserva la alerta en memoria y muestra el error de almacenamiento. Detener la alerta libera los recursos aunque el historial falle. Una interrupción con el viaje activo puede quedar registrada como cancelación al reconciliar SQLite.
+
+La programación 0.2 añade elegibilidad por fecha local, pausa por hoy y reclamo transaccional de cada llegada. Véanse las [reglas semanales](alarmas-semanales.md).

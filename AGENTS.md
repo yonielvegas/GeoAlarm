@@ -21,3 +21,5 @@ Abre las guías pertinentes al encargo. Para cambios de contrato, sigue las [esp
 - Asigna objetivos y archivos concretos a agentes reales si la sesión permite delegar. Paraleliza encargos independientes y evita escritura simultánea en los mismos archivos. Registra el resultado de cada delegación y cualquier bloqueo de capacidad.
 - En incrementos de producto, vincula issue con criterios, rama de trabajo, cambios, pruebas, revisión y PR hacia `main` cuando el repositorio y los accesos lo permitan. Respeta la protección de rama y conserva el historial. Usa prefijos por rol como `[AI:Developer]`, `[AI:QA]` o `[AI:Docs]`.
 - Verifica cada incremento según el [plan de pruebas](docs/testing/test-plan.md). Distingue pruebas escritas, pruebas ejecutadas y restricciones de validación. El rol y la evidencia observada se consultan en [Agentes](docs/ai/agents.md).
+
+Para GeoAlarm 0.2 aplica la identidad azul con tarjetas translúcidas solicitada en la revisión UX/UI. Conserva los flujos y comprobaciones de la guía UX/UI existente.
