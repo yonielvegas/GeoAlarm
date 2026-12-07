@@ -1,0 +1,22 @@
+# Artefactos locales de Dart y Flutter
+/.dart_tool/
+/.flutter-plugins
+/.flutter-plugins-dependencies
+/.packages
+/.pub-cache/
+/.pub/
+/build/
+/coverage/
+
+# Configuración local y credenciales de Android
+/android/.gradle/
+/android/local.properties
+/android/key.properties
+*.jks
+*.keystore
+
+# Archivos del editor y del sistema
+/.idea/
+*.iml
+.DS_Store
+Thumbs.db
