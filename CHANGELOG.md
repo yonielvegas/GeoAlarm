@@ -1,5 +1,11 @@
 # Registro de cambios
 
+## 0.2.1
+
+- Simulación y «Probar alarma» usan la misma reproducción nativa en bucle que las llegadas reales.
+- «Mi ubicación» busca una posición reciente, muestra el marcador azul y centra el mapa.
+- Alarmas programadas con enclavamiento por geocerca, reentrada confirmada, cola de llegadas y estado explícito de permisos. Se retiró el viaje manual del flujo normal.
+
 ## 0.2.0
 
 - Interfaz azul translúcida, icono pin y campana, navegación con Alarmas y favoritos integrados.

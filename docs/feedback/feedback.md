@@ -15,3 +15,7 @@ Preguntar qué entendió de la distancia y del estado GPS, cuándo esperaba la a
 ## 7 de diciembre de 2026
 
 El director indicó que por el momento no puede conectar un teléfono y solicitó un APK para transferirlo e instalarlo. Se preparó el archivo de entrega GeoAlarm-Android.apk, copia verificada del APK release. Queda pendiente la evaluación del uso en un teléfono.
+
+## Revisión física posterior a 0.2.0
+
+El director confirmó que el diseño era aceptable. En su teléfono, la simulación mostró la llegada sin sonido ni vibración perceptibles. Informó que «Mi ubicación» no mostraba ni centraba el mapa y que el permiso de ubicación en segundo plano aparecía deshabilitado. Solicitó convertir el monitoreo programado en el flujo normal y mantener abiertos los PR y los issues que requieren validación física.

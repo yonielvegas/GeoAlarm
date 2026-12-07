@@ -12,3 +12,14 @@
 | Teléfono físico | Pendientes la percepción de sonido y vibración, un recorrido real con pantalla apagada y el reinicio en hardware. El proveedor Android de búsqueda puede variar por dispositivo. |
 
 SHA-256 del APK local: `1ae9a259df86b46175ed17c36d105db8e455248c9ba86ce461342117c6ed7362`.
+
+## GeoAlarm 0.2.1
+
+- Feedback del director en teléfono físico. La simulación mostró la llegada sin sonido ni vibración perceptibles. «Mi ubicación» no mostró ni centró la posición. Ajustes indicaba ubicación en segundo plano deshabilitada.
+- Causa de la simulación. Se usaban SystemSound y HapticFeedback, que son efectos puntuales. Android jamás recibía la orden de iniciar el tono WAV en bucle ni su vibración de alarma.
+- Causa localizada en el flujo de ubicación. El código dependía de una sola respuesta del proveedor GPS y descartaba la solicitud tras una muestra no utilizable. Flutter solo movía la cámara si el mapa ya estaba listo y no volvía a llevarlo a la vista.
+- Validación de 0.2.1. Formato y análisis limpios. 21 pruebas Flutter y 12 casos instrumentados. La regresión Android inicia MediaPlayer con el WAV empaquetado y detiene la prueba sin crear historial. Las pruebas verifican aparición del marcador y centrado desde Flutter, simulación con puente nativo, pausa y día, enclavamiento, histéresis de salida y reentrada.
+- APK release. Identidad com.geoalarm.geoalarm, versión 0.2.1, código 3 y certificado Android Debug anterior. SHA-256 f7fbe88aecf7b9613810f07e9c7f45e479208583e9d954c80fb0f668da1219eb. Se instaló con éxito en el emulador; el primer intento de apertura se interrumpió al perder ADB.
+- Pendiente físico. Audio audible y vibración perceptible para prueba, simulación y alerta real, GPS en mapa, reentrada de varios destinos, pantalla apagada, sin red, retirada de recientes y reinicio con permiso de fondo. El resultado de MediaPlayer no mide el sonido físico. Forzar detención requiere reabrir.
+
+[Informe Android 0.2.1](android-api36-0.2.1.xml)

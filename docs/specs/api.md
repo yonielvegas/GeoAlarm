@@ -6,8 +6,9 @@ Flutter envía comandos por `MethodChannel('geoalarm/native')` y observa instant
 |---|---|---|
 | `snapshot` | — | Instantánea actual. El canal de eventos emite al suscribirse y al cambiar el seguimiento. |
 | `locate` | — | `latitude`, `longitude`, `validForMs` o error cuando Android carece de permiso, GPS o una lectura vigente. |
-| `start` | `name`, `latitude`, `longitude`, `radius` | Instantánea tras iniciar el servicio y registrar la escucha. Si hay un viaje abierto devuelve `trip_busy`. |
-| `cancel`, `acknowledge` | `id` de viaje | Instantánea tras aplicar la transición correspondiente al identificador. |
+| `startAlertPreview` | Opcionalmente `sound` y `vibration` | Arranca la alerta nativa y devuelve estado de reproducción, solicitud de vibración y volumen de alarma. |
+| `acknowledge` | `id` de llegada | Confirma la llegada real y libera su aviso. |
+| `stopAlertPreview` | — | Libera solo la prueba o la simulación y deja intacta una alerta real. |
 | `list` | `kind` = `alarms`, `favorites` o `history` | Filas SQLite en orden descendente por id. |
 | `save` | `kind` y campos de destino. `id` entero opcional para editar alarmas o favoritos. Para `history`, `phase` = `completed` o `cancelled`. | `id` entero. Guardar historial desde Flutter crea un cierre simulado. |
 | `delete` | `kind` = `alarms` o `favorites`, `id` entero | Sin valor. |
@@ -27,6 +28,6 @@ Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `c
 
 - La colección alarms añade destinationLabel, enabled, days, favorite, sound, vibration, pausedDate, createdAt, updatedAt y activeToday. days usa los bits 0–6 de lunes a domingo. pausedDate usa la fecha ISO local.
 - save acepta los metadatos editables y devuelve el identificador. setAlarmState recibe id y mode con valores enable, today y always. Las alarmas nuevas empiezan inactivas.
-- monitoringStatus devuelve running, location, gps, notifications y background. openNotificationSettings y openBackgroundSettings abren los ajustes de Android correspondientes.
+- monitoringStatus devuelve running, ready, location, gps, notifications y background. openNotificationSettings y openBackgroundSettings abren los ajustes de Android correspondientes.
 - settings guarda arrivalNotification. El canal de llegada es independiente del aviso persistente del servicio.
 - search acepta latitud y longitud opcionales para sesgo local y devuelve address además del nombre y las coordenadas.

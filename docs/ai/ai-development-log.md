@@ -64,3 +64,11 @@ Gradle connectedDebugAndroidTest en Android 16 ejecutó tres casos de SQLite con
 - Resultados. 18 pruebas Flutter y 10 casos Android aprobados. Se observó llegada semanal sin red, MediaPlayer en USAGE_ALARM, vibración solicitada y reanudación después de BOOT_COMPLETED con permiso de fondo. El primer intervalo de espera de reinicio fue insuficiente; logcat y dumpsys confirmaron el arranque posterior.
 - Evidencia. docs/testing/test-results-0.2.md, docs/testing/android-api36-0.2.xml y APK con SHA-256 1ae9a259df86b46175ed17c36d105db8e455248c9ba86ce461342117c6ed7362. Los PR #4 y #5 y los issues #1 a #3 conservan la trazabilidad.
 - Intervención humana. La revisión del usuario identificó el rediseño, la coherencia de la programación y una falla de alertas. Pendientes las pruebas físicas.
+
+
+## 2026-12-07T14:32:22.6248841-05:00 · Correcciones críticas 0.2.1
+
+- La revisión física del director informó silencio y ausencia de vibración en simulación, ubicación sin centrado y permiso de fondo deshabilitado.
+- El orquestador reprodujo el origen en Flutter, unificó la alerta Kotlin, corrigió el ciclo de cámara y sustituyó el bloqueo diario por rearme tras salida confirmada. Instrumentó pruebas de MediaPlayer, de ubicación y de historial simulado.
+- Se ejecutaron formato, análisis, 21 pruebas Flutter, 12 casos Android y compilación release. Se comprobó la firma anterior y se guardó el APK con SHA-256 f7fbe88aecf7b9613810f07e9c7f45e479208583e9d954c80fb0f668da1219eb.
+- Se reutilizaron issues #1–#3 y PR #4–#5. La prueba física de las correcciones queda pendiente de aprobación humana.
