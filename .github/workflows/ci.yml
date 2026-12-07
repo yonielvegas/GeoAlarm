@@ -30,7 +30,7 @@ jobs:
       - name: Comprobar formato
         shell: bash
         run: |
-          paths=(lib test)
+          paths=(lib test test_driver)
           if [[ -d integration_test ]]; then
             paths+=(integration_test)
           fi

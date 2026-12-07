@@ -32,4 +32,34 @@ void main() {
     expect(find.byType(Scaffold), findsWidgets);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('La pérdida de GPS retira la distancia del viaje', (
+    tester,
+  ) async {
+    const channel = MethodChannel('geoalarm/native');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return switch (call.method) {
+        'snapshot' => <String, Object?>{
+          'id': 1,
+          'name': 'Parada de prueba',
+          'phase': 'active',
+          'gps': 'stale',
+          'distance': 1200.0,
+        },
+        'list' => <Map<String, Object?>>[],
+        'settings' => <String, Object?>{},
+        _ => throw MissingPluginException(call.method),
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const GeoAlarmApp());
+    await tester.pump();
+
+    expect(find.text('Viaje a Parada de prueba'), findsOneWidget);
+    expect(find.text('Se perdió la señal GPS'), findsOneWidget);
+    expect(find.textContaining('en línea recta'), findsNothing);
+    expect(find.text('Cancelar viaje'), findsOneWidget);
+  });
 }
