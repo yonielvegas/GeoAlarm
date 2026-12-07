@@ -22,6 +22,7 @@ class AlarmPage extends ConsumerStatefulWidget {
 class _AlarmPageState extends ConsumerState<AlarmPage>
     with WidgetsBindingObserver {
   final _map = MapController();
+  final _scroll = ScrollController();
   final _query = TextEditingController();
   StreamSubscription<Fields>? _events;
   Fields? _trip;
@@ -66,6 +67,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   void _receive(Fields snapshot) {
     if (!mounted) return;
     _revision++;
+    final phaseChanged = snapshot['phase'] != _phase;
     if (snapshot['phase'] == 'active' || snapshot['phase'] == 'triggered') {
       _timer?.cancel();
       _simulationFinished = true;
@@ -75,7 +77,14 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       if (_inTrip) _located = null;
       _syncError = null;
     });
+    if (_inTrip && phaseChanged) _revealTrip();
     ref.invalidate(libraryProvider('history'));
+  }
+
+  void _revealTrip() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
   }
 
   Future<void> _refresh() async {
@@ -259,6 +268,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _simulationFinished = false;
     _tab = 0;
     tick();
+    _revealTrip();
     _timer = Timer.periodic(const Duration(milliseconds: 650), (_) => tick());
   }
 
@@ -313,6 +323,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _locationExpiry?.cancel();
     _query.dispose();
     _map.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -758,6 +769,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       ),
       body: SafeArea(
         child: SingleChildScrollView(
+          controller: _scroll,
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
