@@ -62,4 +62,90 @@ void main() {
     expect(find.textContaining('en línea recta'), findsNothing);
     expect(find.text('Cancelar viaje'), findsOneWidget);
   });
+
+  testWidgets('Navegación y desactivación de una alarma semanal', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const channel = MethodChannel('geoalarm/native');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final modes = <String>[];
+    final today = DateTime.now().toIso8601String().split('T').first;
+    final alarm = <String, Object?>{
+      'id': 8,
+      'name': 'La Espiga',
+      'destinationLabel': 'Panamá Oeste',
+      'latitude': 8.87,
+      'longitude': -79.77,
+      'radius': 400.0,
+      'days': 1 | (1 << 2) | (1 << 4),
+      'enabled': true,
+      'activeToday': true,
+      'favorite': true,
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'list':
+          return call.arguments['kind'] == 'alarms' ? [alarm] : <Object?>[];
+        case 'settings':
+        case 'snapshot':
+          return <String, Object?>{};
+        case 'setAlarmState':
+          expect(call.arguments['id'], 8);
+          final mode = call.arguments['mode'] as String;
+          modes.add(mode);
+          alarm['pausedDate'] = mode == 'today' ? today : null;
+          alarm['enabled'] = mode != 'always';
+          alarm['activeToday'] = false;
+          return {'running': mode != 'always'};
+        default:
+          throw MissingPluginException(call.method);
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const GeoAlarmApp());
+    await tester.pump();
+    final navigation = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(
+      navigation.destinations.cast<NavigationDestination>().map(
+        (item) => item.label,
+      ),
+      ['Inicio', 'Alarmas', 'Historial', 'Ajustes'],
+    );
+    await tester.ensureVisible(find.byTooltip('Centrar alarmas activas'));
+    await tester.tap(find.byTooltip('Centrar alarmas activas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Abrir La Espiga'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Activa hoy'), findsOneWidget);
+    expect(find.byTooltip('Lunes'), findsOneWidget);
+    expect(find.byTooltip('Miércoles'), findsOneWidget);
+    expect(find.byTooltip('Viernes'), findsOneWidget);
+    expect(find.byTooltip('Martes'), findsNothing);
+    expect(find.byTooltip('Quitar de favoritos'), findsOneWidget);
+    expect(find.text('Iniciar viaje manual'), findsOneWidget);
+
+    await tester.tap(find.text('Desactivar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(modes, isEmpty);
+
+    await tester.tap(find.text('Desactivar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desactivar solo por hoy'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pausada hoy'), findsOneWidget);
+    expect(find.text('Iniciar viaje manual'), findsNothing);
+
+    await tester.tap(find.text('Opciones de pausa'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Desactivar siempre'));
+    await tester.pumpAndSettle();
+    expect(find.text('Inactiva'), findsOneWidget);
+    expect(modes, ['today', 'always']);
+  });
 }

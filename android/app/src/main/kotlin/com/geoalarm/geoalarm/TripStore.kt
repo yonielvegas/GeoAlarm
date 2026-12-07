@@ -2,8 +2,10 @@ package com.geoalarm.geoalarm
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.time.LocalDate
 
 internal data class Destination(val name: String, val latitude: Double, val longitude: Double, val radius: Double) {
     init {
@@ -18,42 +20,122 @@ internal data class Destination(val name: String, val latitude: Double, val long
     }
 }
 
-internal class TripStore(context: Context) : SQLiteOpenHelper(context, "geoalarm.db", null, 1) {
+internal class TripStore(
+    context: Context,
+    databaseName: String = "geoalarm.db",
+    private val today: () -> LocalDate = { LocalDate.now() },
+) : SQLiteOpenHelper(context, databaseName, null, 2) {
+    private val destinationColumns =
+        "name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL"
+
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
     }
 
     override fun onCreate(db: SQLiteDatabase) {
-        val destination = "name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL"
-        db.execSQL("CREATE TABLE alarms (id INTEGER PRIMARY KEY, $destination)")
+        val destination = destinationColumns
+        createAlarmTables(db)
         db.execSQL("CREATE TABLE favorites (id INTEGER PRIMARY KEY, $destination)")
         db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY, $destination, phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, simulated INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE UNIQUE INDEX one_open_trip ON history ((1)) WHERE phase IN ('active', 'triggered')")
-        db.execSQL("CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK(id = 1), sound INTEGER NOT NULL, vibration INTEGER NOT NULL, theme TEXT NOT NULL)")
-        db.execSQL("INSERT INTO preferences VALUES (1, 1, 1, 'system')")
+        db.execSQL("CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK(id = 1), sound INTEGER NOT NULL, vibration INTEGER NOT NULL, theme TEXT NOT NULL, arrivalNotification INTEGER NOT NULL DEFAULT 1)")
+        db.execSQL("INSERT INTO preferences (id, sound, vibration, theme) VALUES (1, 1, 1, 'system')")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    private fun createAlarmTables(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE alarms (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, $destinationColumns,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                days INTEGER NOT NULL DEFAULT ${AlarmSchedule.ALL_DAYS} CHECK(days BETWEEN 0 AND 127),
+                favorite INTEGER NOT NULL DEFAULT 0,
+                sound INTEGER NOT NULL DEFAULT 1,
+                vibration INTEGER NOT NULL DEFAULT 1,
+                pausedDate TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL,
+                destinationLabel TEXT
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE alarm_claims (
+                alarmId INTEGER NOT NULL, localDate TEXT NOT NULL, PRIMARY KEY (alarmId, localDate)
+            )
+        """.trimIndent())
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE alarms RENAME TO alarms_v1")
+            createAlarmTables(db)
+            val now = System.currentTimeMillis()
+            db.execSQL("""
+                INSERT INTO alarms (id, name, latitude, longitude, radius, createdAt, updatedAt)
+                SELECT id, name, latitude, longitude, radius, ?, ? FROM alarms_v1
+            """.trimIndent(), arrayOf(now, now))
+            db.execSQL("DROP TABLE alarms_v1")
+            db.execSQL("""
+                UPDATE alarms SET favorite = 1
+                WHERE EXISTS (SELECT 1 FROM favorites WHERE
+                    favorites.latitude = alarms.latitude AND favorites.longitude = alarms.longitude)
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO alarms (name, latitude, longitude, radius, favorite, createdAt, updatedAt)
+                SELECT f.name, f.latitude, f.longitude, f.radius, 1, ?, ?
+                FROM favorites f
+                WHERE f.id = (SELECT MIN(other.id) FROM favorites other
+                    WHERE other.latitude = f.latitude AND other.longitude = f.longitude)
+                  AND NOT EXISTS (SELECT 1 FROM alarms
+                    WHERE alarms.latitude = f.latitude AND alarms.longitude = f.longitude)
+            """.trimIndent(), arrayOf(now, now))
+            db.execSQL("ALTER TABLE preferences ADD COLUMN arrivalNotification INTEGER NOT NULL DEFAULT 1")
+        }
+    }
+
+    private fun Cursor.flag(name: String): Boolean = getInt(getColumnIndexOrThrow(name)) != 0
+
+    private fun Cursor.activeOn(date: LocalDate): Boolean = AlarmSchedule.isActive(
+        flag("enabled"), getInt(getColumnIndexOrThrow("days")),
+        getString(getColumnIndexOrThrow("pausedDate")), date,
+    )
+
+    private fun Cursor.scheduledAlarm() = ScheduledAlarm(
+        getLong(getColumnIndexOrThrow("id")),
+        Destination(
+            getString(getColumnIndexOrThrow("name")),
+            getDouble(getColumnIndexOrThrow("latitude")),
+            getDouble(getColumnIndexOrThrow("longitude")),
+            getDouble(getColumnIndexOrThrow("radius")),
+        ),
+        flag("sound"), flag("vibration"),
+    )
 
     fun list(table: String): List<Map<String, Any?>> {
         require(table in setOf("alarms", "favorites", "history"))
+        val date = today()
         return readableDatabase.query(table, null, null, null, null, null, "id DESC").use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(cursor.columnNames.withIndex().associate { (index, name) ->
+                    val row = cursor.columnNames.withIndex().associate { (index, name) ->
                         name to when (name) {
                             "latitude", "longitude", "radius" -> cursor.getDouble(index)
-                            "id", "startedAt", "endedAt" -> if (cursor.isNull(index)) null else cursor.getLong(index)
-                            "simulated" -> cursor.getInt(index) != 0
+                            "id", "startedAt", "endedAt", "createdAt", "updatedAt" -> if (cursor.isNull(index)) null else cursor.getLong(index)
+                            "days" -> cursor.getInt(index)
+                            "simulated", "enabled", "favorite", "sound", "vibration" -> cursor.getInt(index) != 0
                             else -> cursor.getString(index)
                         }
-                    })
+                    }
+                    add(if (table == "alarms") row + ("activeToday" to cursor.activeOn(date)) else row)
                 }
             }
         }
     }
 
-    fun save(table: String, id: Long?, destination: Destination, phase: String? = null): Long {
+    fun save(
+        table: String,
+        id: Long?,
+        destination: Destination,
+        phase: String? = null,
+        changes: Map<*, *> = emptyMap<Any, Any>(),
+    ): Long {
         val values = destination.values()
         if (table == "history") {
             require(id == null && phase in setOf("completed", "cancelled"))
@@ -64,9 +146,103 @@ internal class TripStore(context: Context) : SQLiteOpenHelper(context, "geoalarm
         } else {
             require(table in setOf("alarms", "favorites"))
         }
+        if (table == "alarms") {
+            val now = System.currentTimeMillis()
+            if (id == null) values.put("createdAt", now)
+            values.put("updatedAt", now)
+            for (field in listOf("enabled", "favorite", "sound", "vibration")) {
+                if (changes.containsKey(field)) {
+                    val value = changes[field]
+                    require(value is Boolean) { "$field must be a Boolean" }
+                    values.put(field, value)
+                }
+            }
+            if (changes.containsKey("days")) {
+                val days = changes["days"]
+                require(days is Int && days in 0..AlarmSchedule.ALL_DAYS) { "Invalid days mask" }
+                values.put("days", days)
+            }
+            if (changes.containsKey("pausedDate")) {
+                val date = changes["pausedDate"]
+                require(date == null || date is String)
+                values.put("pausedDate", (date as String?)?.let { LocalDate.parse(it).toString() })
+            }
+            if (changes.containsKey("destinationLabel")) {
+                val label = changes["destinationLabel"]
+                require(label == null || label is String)
+                values.put("destinationLabel", label as String?)
+            }
+        }
         if (id == null) return writableDatabase.insertOrThrow(table, null, values)
         check(writableDatabase.update(table, values, "id = ?", arrayOf(id.toString())) == 1)
         return id
+    }
+
+    fun setAlarmState(id: Long, mode: String) {
+        val values = ContentValues().apply {
+            put("updatedAt", System.currentTimeMillis())
+            when (mode) {
+                "enable" -> {
+                    put("enabled", true)
+                    putNull("pausedDate")
+                }
+                "today" -> put("pausedDate", today().toString())
+                "always" -> {
+                    put("enabled", false)
+                    putNull("pausedDate")
+                }
+                else -> throw IllegalArgumentException("Unknown alarm state mode: $mode")
+            }
+        }
+        check(writableDatabase.update("alarms", values, "id = ?", arrayOf(id.toString())) == 1)
+    }
+
+    fun hasScheduledAlarms(): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM alarms WHERE enabled = 1 AND days <> 0 LIMIT 1", null,
+    ).use { it.moveToFirst() }
+
+    fun scheduledAlarms(): List<ScheduledAlarm> {
+        val date = today()
+        return readableDatabase.query("alarms", null, "enabled = 1", null, null, null, "id").use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    if (cursor.activeOn(date)) add(cursor.scheduledAlarm())
+                }
+            }
+        }
+    }
+
+    fun startScheduled(alarm: ScheduledAlarm): Long? {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val date = today()
+            val current = db.query("alarms", null, "id = ?", arrayOf(alarm.id.toString()), null, null, null)
+                .use { cursor ->
+                    if (cursor.moveToFirst() && cursor.activeOn(date)) cursor.scheduledAlarm() else null
+                }
+            if (current != alarm) return null
+            val tripOpen = db.rawQuery(
+                "SELECT 1 FROM history WHERE simulated = 0 AND phase IN ('active', 'triggered') LIMIT 1", null,
+            ).use { it.moveToFirst() }
+            if (tripOpen) return null
+
+            val claim = ContentValues().apply {
+                put("alarmId", alarm.id)
+                put("localDate", date.toString())
+            }
+            if (db.insertWithOnConflict("alarm_claims", null, claim, SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+                return null
+            }
+            val tripId = db.insertOrThrow("history", null, alarm.destination.values().apply {
+                put("phase", "triggered")
+                put("startedAt", System.currentTimeMillis())
+            })
+            db.setTransactionSuccessful()
+            return tripId
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun delete(table: String, id: Long) {
@@ -95,16 +271,22 @@ internal class TripStore(context: Context) : SQLiteOpenHelper(context, "geoalarm
     }
 
     fun settings(): Map<String, Any> = readableDatabase.rawQuery(
-        "SELECT sound, vibration, theme FROM preferences WHERE id = 1", null
+        "SELECT sound, vibration, theme, arrivalNotification FROM preferences WHERE id = 1", null
     ).use {
         check(it.moveToFirst())
-        mapOf("sound" to (it.getInt(0) != 0), "vibration" to (it.getInt(1) != 0), "theme" to it.getString(2))
+        mapOf(
+            "sound" to (it.getInt(0) != 0),
+            "vibration" to (it.getInt(1) != 0),
+            "theme" to it.getString(2),
+            "arrivalNotification" to (it.getInt(3) != 0),
+        )
     }
 
     fun setSettings(changes: Map<*, *>) {
         val values = ContentValues().apply {
             (changes["sound"] as? Boolean)?.let { put("sound", it) }
             (changes["vibration"] as? Boolean)?.let { put("vibration", it) }
+            (changes["arrivalNotification"] as? Boolean)?.let { put("arrivalNotification", it) }
             (changes["theme"] as? String)?.let {
                 require(it in setOf("system", "light", "dark"))
                 put("theme", it)

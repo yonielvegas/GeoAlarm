@@ -1,0 +1,127 @@
+package com.geoalarm.geoalarm
+
+import android.content.Context
+import androidx.test.platform.app.InstrumentationRegistry
+import java.time.LocalDate
+import java.util.UUID
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+
+class TripStoreScheduleTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val databaseName = "schedule-test-${UUID.randomUUID()}.db"
+    private var date = LocalDate.of(2026, 12, 7)
+    private val destination = Destination("La Espiga", 8.88, -79.78, 300.0)
+
+    private fun open() = TripStore(context, databaseName) { date }
+
+    @After
+    fun removeTestDatabase() {
+        context.deleteDatabase(databaseName)
+    }
+
+    @Test
+    fun partialUpdatesAndPauseModesPersistAcrossReopen() {
+        val id = open().use { store ->
+            val alarmId = store.save("alarms", null, destination, changes = mapOf(
+                "days" to 3, "favorite" to true, "sound" to false, "vibration" to false,
+                "destinationLabel" to "Panama Oeste",
+            ))
+            assertEquals(false, store.list("alarms").single()["enabled"])
+            assertFalse(store.hasScheduledAlarms())
+            store.setAlarmState(alarmId, "enable")
+            assertTrue(store.hasScheduledAlarms())
+            assertEquals(alarmId, store.scheduledAlarms().single().id)
+            store.setAlarmState(alarmId, "today")
+            store.save("alarms", alarmId, destination.copy(radius = 500.0))
+            assertTrue(store.hasScheduledAlarms())
+            assertTrue(store.scheduledAlarms().isEmpty())
+            assertEquals(true, store.settings()["arrivalNotification"])
+            store.setSettings(mapOf("arrivalNotification" to false))
+            alarmId
+        }
+
+        open().use { store ->
+            val row = store.list("alarms").single()
+            assertEquals(date.toString(), row["pausedDate"])
+            assertEquals(false, row["activeToday"])
+            assertEquals(true, row["enabled"])
+            assertEquals(3, row["days"])
+            assertEquals(true, row["favorite"])
+            assertEquals(false, row["sound"])
+            assertEquals(false, row["vibration"])
+            assertEquals("Panama Oeste", row["destinationLabel"])
+            assertEquals(500.0, row["radius"])
+            assertTrue((row["updatedAt"] as Long) >= (row["createdAt"] as Long))
+            assertEquals(false, store.settings()["arrivalNotification"])
+
+            date = date.plusDays(1)
+            assertEquals(true, store.list("alarms").single()["activeToday"])
+            assertEquals(id, store.scheduledAlarms().single().id)
+            date = date.plusDays(1)
+            assertTrue(store.scheduledAlarms().isEmpty())
+            store.setAlarmState(id, "always")
+            date = date.plusDays(5)
+            assertFalse(store.hasScheduledAlarms())
+            assertTrue(store.scheduledAlarms().isEmpty())
+        }
+    }
+
+    @Test
+    fun claimRechecksSettingsAndSurvivesReopenWithoutBlockingNextDay() {
+        open().use { store ->
+            val id = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            val alarm = store.scheduledAlarms().single()
+            store.setAlarmState(id, "today")
+            assertNull(store.startScheduled(alarm))
+            store.setAlarmState(id, "enable")
+
+            val realTrip = store.start(destination)
+            assertNull(store.startScheduled(alarm))
+            assertTrue(store.transition(realTrip, "active", "cancelled"))
+            val trigger = checkNotNull(store.startScheduled(alarm))
+            assertEquals("triggered", store.list("history").first()["phase"])
+            assertTrue(store.transition(trigger, "triggered", "completed"))
+        }
+
+        open().use { store ->
+            assertNull(store.startScheduled(store.scheduledAlarms().single()))
+            assertEquals(2, store.list("history").size)
+            date = date.plusDays(1)
+            assertNotNull(store.startScheduled(store.scheduledAlarms().single()))
+        }
+    }
+
+    @Test
+    fun migrationPreservesExistingAlarmsFavoritesAndPreferences() {
+        context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { db ->
+            val fields = "id INTEGER PRIMARY KEY, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL"
+            db.execSQL("CREATE TABLE alarms ($fields)")
+            db.execSQL("CREATE TABLE favorites ($fields)")
+            db.execSQL("CREATE TABLE preferences (id INTEGER PRIMARY KEY, sound INTEGER NOT NULL, vibration INTEGER NOT NULL, theme TEXT NOT NULL)")
+            db.execSQL("INSERT INTO alarms VALUES (7, 'Destino anterior', 8.9, -79.7, 300)")
+            db.execSQL("INSERT INTO favorites VALUES (3, 'Favorito anterior', 9, -79.8, 500)")
+            db.execSQL("INSERT INTO preferences VALUES (1, 0, 1, 'dark')")
+            db.version = 1
+        }
+
+        open().use { store ->
+            val alarms = store.list("alarms")
+            val alarm = alarms.single { it["id"] == 7L }
+            assertEquals(7L, alarm["id"])
+            assertEquals("Destino anterior", alarm["name"])
+            assertEquals(false, alarm["enabled"])
+            assertEquals(127, alarm["days"])
+            val migratedFavorite = alarms.single { it["name"] == "Favorito anterior" }
+            assertEquals(true, migratedFavorite["favorite"])
+            assertEquals(false, migratedFavorite["enabled"])
+            assertEquals("Favorito anterior", store.list("favorites").single()["name"])
+            assertEquals(3L, store.list("favorites").single()["id"])
+            assertEquals(false, store.settings()["sound"])
+            assertEquals("dark", store.settings()["theme"])
+            assertEquals(true, store.settings()["arrivalNotification"])
+            assertTrue(store.save("alarms", null, destination) > 7)
+        }
+    }
+}

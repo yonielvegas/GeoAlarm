@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 // Flutter conserva esta biblioteca para Material 3 en la versión fijada.
 // ignore: deprecated_member_use
@@ -32,6 +33,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   Timer? _timer;
   Timer? _locationExpiry;
   GeofenceMonitor? _simulation;
+  bool _attached = true;
   bool _simulationFinished = false;
   bool _busy = false;
   bool _tileError = false;
@@ -39,6 +41,22 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   String? _error;
   String? _syncError;
   int _tab = 0;
+  Object? _highlightedAlarm;
+  Timer? _calendarRefresh;
+
+  void _refreshSchedule() {
+    ref.invalidate(libraryProvider('alarms'));
+    ref.invalidate(monitoringProvider);
+    _scheduleMidnight();
+  }
+
+  void _scheduleMidnight() {
+    _calendarRefresh?.cancel();
+    final now = DateTime.now();
+    final midnight = DateTime(now.year, now.month, now.day + 1);
+    _calendarRefresh = Timer(midnight.difference(now), _refreshSchedule);
+  }
+
   int _revision = 0;
 
   String? get _phase => _trip?['phase'] as String?;
@@ -53,19 +71,40 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _events = Native.trips.listen(
       _receive,
       onError: (Object error) {
-        if (mounted) setState(() => _syncError = _message(error));
+        if (mounted && _attached) {
+          setState(() => _syncError = _message(error));
+        }
       },
     );
+    unawaited(_refresh());
+    _scheduleMidnight();
+  }
+
+  @override
+  void deactivate() {
+    _attached = false;
+    _revision++;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _attached = true;
     unawaited(_refresh());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+    if (mounted && _attached && state == AppLifecycleState.resumed) {
+      unawaited(_refresh());
+      _refreshSchedule();
+      ref.invalidate(settingsProvider);
+    }
   }
 
   void _receive(Fields snapshot) {
-    if (!mounted) return;
+    if (!mounted || !_attached) return;
     _revision++;
     final phaseChanged = snapshot['phase'] != _phase;
     if (snapshot['phase'] == 'active' || snapshot['phase'] == 'triggered') {
@@ -77,13 +116,15 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       if (_inTrip) _located = null;
       _syncError = null;
     });
-    if (_inTrip && phaseChanged) _revealTrip();
-    ref.invalidate(libraryProvider('history'));
+    if (phaseChanged) {
+      if (_inTrip) _revealTrip();
+      ref.invalidate(libraryProvider('history'));
+    }
   }
 
   void _revealTrip() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      if (mounted && _attached && _scroll.hasClients) _scroll.jumpTo(0);
     });
   }
 
@@ -91,9 +132,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final revision = _revision;
     try {
       final snapshot = await Native.read('snapshot');
-      if (mounted && revision == _revision) _receive(snapshot);
+      if (mounted && _attached && revision == _revision) _receive(snapshot);
     } catch (error) {
-      if (mounted && revision == _revision) {
+      if (mounted && _attached && revision == _revision) {
         setState(() => _syncError = _message(error));
       }
     }
@@ -140,6 +181,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
   Fields _destination(LatLng point, String name) => {
     'name': name,
+    'destinationLabel': name,
+    'enabled': false,
+    'days': 127,
     'latitude': point.latitude,
     'longitude': point.longitude,
     'radius': 500.0,
@@ -180,38 +224,184 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
   Future<void> _search() => _run(() async {
     final query = _query.text.trim();
-    if (query.isEmpty) return;
+    if (query.length < 2 || query.length > 200) {
+      setState(
+        () => _error = 'Escribe entre 2 y 200 caracteres o elige en el mapa.',
+      );
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _results = null);
-    final results = await Native.rows('search', {'query': query});
-    if (mounted) setState(() => _results = results);
+    final point = _located;
+    final inPanama =
+        point != null &&
+        point.latitude >= 7 &&
+        point.latitude <= 10 &&
+        point.longitude >= -83.1 &&
+        point.longitude <= -77;
+    final results = await Native.rows('search', {
+      'query': query,
+      if (inPanama) 'latitude': point.latitude,
+      if (inPanama) 'longitude': point.longitude,
+    });
+    if (mounted && _query.text.trim() == query) {
+      setState(
+        () => _results = results.where((row) => _point(row) != null).toList(),
+      );
+    }
   });
 
   Future<void> _edit([Fields? item]) async {
+    final defaults = ref.read(settingsProvider).valueOrNull;
     final fields = await showModalBottomSheet<Fields>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => _DestinationForm(initial: item),
+      builder: (context) => _DestinationForm(initial: item, defaults: defaults),
     );
-    if (mounted && fields != null) _select(fields);
+    if (!mounted || fields == null) return;
+    if (item?['id'] != null && _tab == 1) {
+      await _saveAlarm(fields, select: false);
+    } else {
+      _select(fields);
+    }
   }
 
-  Future<void> _store(String kind) => _run(() async {
-    final draft = _draft;
-    if (draft == null) return;
-    final fields = {...draft, 'kind': kind};
-    if (kind == 'favorites') fields.remove('id');
-    final id = await Native.send('save', fields);
-    if (mounted && kind == 'alarms' && id is int && identical(_draft, draft)) {
-      setState(() => _draft = {...draft, 'id': id});
-    }
+  bool _flag(Fields row, String key) => row[key] == true || row[key] == 1;
+  String _name(Fields row) => row['name']?.toString() ?? 'Destino';
+  String _label(Fields row) =>
+      row['destinationLabel']?.toString() ?? _name(row);
+
+  Future<void> _saveAlarm(Fields alarm, {bool select = true}) => _run(() async {
+    final defaults = ref.read(settingsProvider).valueOrNull;
+    final payload = <String, Object?>{
+      for (final key in const [
+        'id',
+        'name',
+        'destinationLabel',
+        'latitude',
+        'longitude',
+        'radius',
+        'days',
+        'favorite',
+        'sound',
+        'vibration',
+      ])
+        if (alarm.containsKey(key)) key: alarm[key],
+      'kind': 'alarms',
+      if (alarm['id'] == null && !alarm.containsKey('sound'))
+        'sound': defaults?['sound'] != false,
+      if (alarm['id'] == null && !alarm.containsKey('vibration'))
+        'vibration': defaults?['vibration'] != false,
+    };
+    final result = await Native.send('save', payload);
     if (!mounted) return;
-    ref.invalidate(libraryProvider(kind));
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Guardado')));
+    final id = result is Map ? result['id'] : result;
+    final saved = {
+      ...alarm,
+      if (result is Map) ...Map<String, Object?>.from(result),
+      'id': id ?? alarm['id'],
+    };
+    setState(() {
+      if (select || _draft?['id'] == saved['id']) _draft = saved;
+      if (!select) _highlightedAlarm = saved['id'];
+    });
+    _refreshSchedule();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _flag(saved, 'favorite')
+              ? 'Alarma guardada en tus favoritos'
+              : 'Alarma guardada',
+        ),
+      ),
+    );
   });
+
+  Future<void> _favorite(Fields row) => _saveAlarm({
+    ...row,
+    'favorite': !_flag(row, 'favorite'),
+  }, select: identical(row, _draft));
+
+  void _openAlarm(Fields row) {
+    setState(() {
+      _tab = 1;
+      _highlightedAlarm = row['id'];
+    });
+    _revealTrip();
+  }
+
+  Future<void> _changeState(Fields row) async {
+    String? mode = 'enable';
+    if (_flag(row, 'enabled') && row['pausedDate'] != _today()) {
+      mode = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text('Desactivar ${_name(row)}'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'today'),
+              child: const Text('Desactivar solo por hoy'),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'always'),
+              child: const Text('Desactivar siempre'),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      );
+    } else if (_flag(row, 'enabled')) {
+      mode = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text(_name(row)),
+          children: [
+            for (final option in const {
+              'enable': 'Reanudar hoy',
+              'always': 'Desactivar siempre',
+            }.entries)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, option.key),
+                child: Text(option.value),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (!mounted || mode == null) return;
+    try {
+      await _run(() async {
+        await Native.send('setAlarmState', {'id': row['id'], 'mode': mode});
+      });
+    } finally {
+      if (mounted) _refreshSchedule();
+    }
+  }
+
+  String _today() => DateTime.now().toIso8601String().split('T').first;
+
+  Future<void> _deleteAlarm(Fields row) async {
+    if (!await _confirm('¿Eliminar ${_name(row)}?', 'Eliminar') || !mounted) {
+      return;
+    }
+    await _run(() async {
+      await Native.send('delete', {'kind': 'alarms', 'id': row['id']});
+      if (!mounted) return;
+      setState(() {
+        if (_draft?['id'] == row['id']) _draft = null;
+        if (_highlightedAlarm == row['id']) _highlightedAlarm = null;
+      });
+      _refreshSchedule();
+    });
+  }
 
   Future<bool> _confirm(String title, String action) async =>
       await showDialog<bool>(
@@ -321,6 +511,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _events?.cancel();
     _timer?.cancel();
     _locationExpiry?.cancel();
+    _calendarRefresh?.cancel();
     _query.dispose();
     _map.dispose();
     _scroll.dispose();
@@ -346,47 +537,47 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       _ => 'Buscando señal GPS',
     };
     final name = simulation?.alarm.name ?? _trip?['name'] ?? 'Destino';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    return _glass(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            arrived ? 'Estás cerca de $name' : 'Viaje a $name',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          Text(simulation == null ? status : 'Modo de prueba · Sin GPS real'),
+          if (!arrived && distance != null)
             Text(
-              arrived ? 'Estás cerca de $name' : 'Viaje a $name',
-              style: Theme.of(context).textTheme.titleLarge,
+              distance < 1000
+                  ? '${distance.round()} m en línea recta'
+                  : '${(distance / 1000).toStringAsFixed(2)} km en línea recta',
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
-            Text(simulation == null ? status : 'Modo de prueba · Sin GPS real'),
-            if (!arrived && distance != null)
-              Text(
-                distance < 1000
-                    ? '${distance.round()} m en línea recta'
-                    : '${(distance / 1000).toStringAsFixed(2)} km en línea recta',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-            const SizedBox(height: 8),
-            if (arrived)
-              FilledButton.icon(
-                onPressed: _busy
-                    ? null
-                    : simulation != null
-                    ? _finishSimulation
-                    : () => _command('acknowledge', {'id': _trip?['id']}),
-                icon: const Icon(Icons.notifications_off_outlined),
-                label: const Text('Detener alarma'),
-              )
-            else
-              OutlinedButton(
-                onPressed: _busy ? null : _cancel,
-                child: const Text('Cancelar viaje'),
-              ),
-          ],
-        ),
+          const SizedBox(height: 8),
+          if (arrived)
+            FilledButton.icon(
+              onPressed: _busy
+                  ? null
+                  : simulation != null
+                  ? _finishSimulation
+                  : () => _command('acknowledge', {'id': _trip?['id']}),
+              icon: const Icon(Icons.notifications_off_outlined),
+              label: const Text('Detener alarma'),
+            )
+          else
+            OutlinedButton(
+              onPressed: _busy ? null : _cancel,
+              child: const Text('Cancelar viaje'),
+            ),
+        ],
       ),
     );
   }
 
-  Widget _mapView() {
+  Widget _mapView(List<Fields> alarms) {
+    final active = alarms
+        .where((row) => _flag(row, 'activeToday') && _point(row) != null)
+        .toList();
     final target = _inTrip && _trip?['destination'] is Map
         ? Map<String, Object?>.from(_trip!['destination'] as Map)
         : _draft;
@@ -398,9 +589,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         : _located;
     final scheme = Theme.of(context).colorScheme;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(26),
       child: SizedBox(
-        height: 300,
+        height: 340,
         child: FlutterMap(
           mapController: _map,
           options: MapOptions(
@@ -432,9 +623,18 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 });
               },
             ),
-            if (destination != null)
-              CircleLayer(
-                circles: [
+            CircleLayer(
+              circles: [
+                for (final row in active)
+                  CircleMarker(
+                    point: _point(row)!,
+                    radius: (row['radius'] as num).toDouble(),
+                    useRadiusInMeter: true,
+                    color: scheme.primary.withAlpha(30),
+                    borderColor: scheme.primary,
+                    borderStrokeWidth: 1.5,
+                  ),
+                if (destination != null)
                   CircleMarker(
                     point: destination,
                     radius: (target?['radius'] as num?)?.toDouble() ?? 500,
@@ -443,8 +643,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     borderColor: scheme.primary,
                     borderStrokeWidth: 2,
                   ),
-                ],
-              ),
+              ],
+            ),
             MarkerLayer(
               markers: [
                 if (destination != null)
@@ -459,6 +659,19 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                       semanticLabel: 'Destino',
                     ),
                   ),
+                for (final row in active)
+                  Marker(
+                    point: _point(row)!,
+                    width: 48,
+                    height: 48,
+                    child: IconButton.filled(
+                      tooltip: 'Abrir ${_name(row)}',
+                      onPressed: _showTrip || _busy
+                          ? null
+                          : () => _openAlarm(row),
+                      icon: const Icon(Icons.alarm),
+                    ),
+                  ),
                 if (position != null)
                   Marker(
                     point: position,
@@ -470,6 +683,32 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   ),
               ],
             ),
+            if (active.isNotEmpty && !_showTrip)
+              Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: IconButton.filledTonal(
+                    tooltip: 'Centrar alarmas activas',
+                    icon: const Icon(Icons.radar),
+                    onPressed: () {
+                      if (!_mapReady) return;
+                      final points = active.map((row) => _point(row)!).toSet();
+                      if (points.length == 1) {
+                        _map.move(points.first, 14);
+                      } else {
+                        _map.fitCamera(
+                          CameraFit.coordinates(
+                            coordinates: points.toList(),
+                            padding: const EdgeInsets.all(54),
+                            maxZoom: 14,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ),
+              ),
             Align(
               alignment: Alignment.bottomRight,
               child: Material(
@@ -496,57 +735,145 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     );
   }
 
-  List<Widget> _home() {
+  Widget _glass(Widget child, {bool highlighted = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(24);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (highlighted ? scheme.primaryContainer : scheme.surface)
+                  .withValues(alpha: .88),
+              borderRadius: radius,
+              border: Border.all(
+                color: highlighted ? scheme.primary : scheme.outlineVariant,
+                width: highlighted ? 2 : 1,
+              ),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(padding: const EdgeInsets.all(16), child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _section(String title) =>
+      Text(title, style: Theme.of(context).textTheme.titleLarge);
+
+  Widget _heart(Fields row) {
+    final favorite = _flag(row, 'favorite');
+    return IconButton(
+      tooltip: favorite ? 'Quitar de favoritos' : 'Guardar en favoritos',
+      onPressed: _busy ? null : () => _favorite(row),
+      icon: Icon(
+        favorite ? Icons.favorite : Icons.favorite_border,
+        color: favorite
+            ? (Theme.of(context).brightness == Brightness.dark
+                  ? Colors.redAccent.shade100
+                  : Colors.red.shade700)
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+  }
+
+  Future<void> _confirmResult(Fields result) async {
+    final point = _point(result);
+    if (point == null) return;
+    final name = _name(result);
+    final address = result['address']?.toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(name),
+        content: address == null || address == name ? null : Text(address),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Volver'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(context, true),
+            icon: const Icon(Icons.place_outlined),
+            label: const Text('Elegir destino'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    _select({
+      ..._destination(point, name),
+      'destinationLabel': address ?? name,
+    });
+  }
+
+  List<Widget> _home(AsyncValue<List<Fields>> alarms) {
+    final rows = alarms.valueOrNull ?? [];
     final draft = _draft;
     return [
       if (_showTrip) _tripPanel(),
-      if (!_showTrip) ...[
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
+      if (!_showTrip)
+        _glass(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _section('Encuentra tu destino'),
+              const SizedBox(height: 12),
+              TextField(
                 controller: _query,
                 enabled: !_busy,
                 textInputAction: TextInputAction.search,
+                onChanged: (_) {
+                  if (_results != null) setState(() => _results = null);
+                },
                 onSubmitted: (_) => _search(),
-                decoration: const InputDecoration(labelText: 'Buscar destino'),
+                decoration: InputDecoration(
+                  labelText: 'Buscar en Panamá',
+                  prefixIcon: const Icon(Icons.travel_explore),
+                  suffixIcon: IconButton(
+                    tooltip: 'Buscar destino',
+                    onPressed: _busy ? null : _search,
+                    icon: const Icon(Icons.search),
+                  ),
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Buscar destino',
-              onPressed: _busy ? null : _search,
-              icon: const Icon(Icons.search),
-            ),
-          ],
+              if (_results case final results?) ...[
+                const SizedBox(height: 8),
+                if (results.isEmpty)
+                  const Text(
+                    'Sin resultados en Panamá. Toca el mapa para escoger.',
+                  )
+                else ...[
+                  const Text('Destinos sugeridos'),
+                  for (final result in results)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.place_outlined),
+                      title: Text(_name(result)),
+                      subtitle: result['address']?.toString() == _name(result)
+                          ? null
+                          : Text(result['address']?.toString() ?? ''),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _busy ? null : () => _confirmResult(result),
+                    ),
+                ],
+              ],
+            ],
+          ),
         ),
-        if (_results case final results?)
-          if (results.isEmpty)
-            const ListTile(title: Text('Sin resultados'))
-          else
-            ...results.map(
-              (result) => ListTile(
-                title: Text(result['name']?.toString() ?? 'Destino'),
-                onTap: _busy
-                    ? null
-                    : () {
-                        final point = _point(result);
-                        if (point != null) {
-                          _select(
-                            _destination(
-                              point,
-                              result['name']?.toString() ?? 'Destino',
-                            ),
-                          );
-                        }
-                      },
-              ),
-            ),
-      ],
       const SizedBox(height: 12),
-      _mapView(),
+      _mapView(rows),
       if (_tileError)
         const Text('El mapa puede estar incompleto. Puedes usar coordenadas.'),
       if (!_showTrip) ...[
+        const SizedBox(height: 8),
+        const Text('Toca el mapa para elegir un punto.'),
         Wrap(
           spacing: 8,
           children: [
@@ -555,146 +882,246 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               icon: const Icon(Icons.my_location),
               label: const Text('Mi ubicación'),
             ),
-            OutlinedButton(
-              onPressed: _busy ? null : () => _edit(draft),
-              child: Text(
-                draft == null ? 'Ingresar coordenadas' : 'Editar destino',
-              ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _edit(),
+              icon: const Icon(Icons.pin_drop_outlined),
+              label: const Text('Ingresar coordenadas'),
             ),
           ],
         ),
-        if (draft != null) ...[
-          Text(
-            draft['name'].toString(),
-            style: Theme.of(context).textTheme.titleLarge,
+        if (draft != null)
+          _glass(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: _section(_name(draft)),
+                  subtitle: _label(draft) == _name(draft)
+                      ? null
+                      : Text(_label(draft)),
+                  trailing: _heart(draft),
+                ),
+                Text('Radio de alerta · ${(draft['radius'] as num).round()} m'),
+                Slider(
+                  min: 100,
+                  max: 5000,
+                  divisions: 49,
+                  value: (draft['radius'] as num)
+                      .toDouble()
+                      .clamp(100, 5000)
+                      .toDouble(),
+                  onChanged: _busy
+                      ? null
+                      : (radius) {
+                          setState(() => _draft = {...draft, 'radius': radius});
+                        },
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _busy ? null : () => _saveAlarm(draft),
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      label: const Text('Guardar alarma'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _edit(draft),
+                      icon: const Icon(Icons.tune),
+                      label: const Text('Configurar'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _simulate,
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: const Text('Simular viaje'),
+                    ),
+                    if (draft['id'] != null)
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _openAlarm(draft),
+                        icon: const Icon(Icons.alarm),
+                        label: const Text('Abrir alarma'),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-          Text(
-            'Radio de alerta: ${(draft['radius'] as num?)?.round() ?? 500} m',
+        const SizedBox(height: 16),
+        _section('Destinos favoritos'),
+        ..._rows(
+          alarms,
+          'Usa el corazón de una alarma para encontrarla aquí.',
+          (row) => _glass(
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.place_outlined),
+              title: Text(_name(row)),
+              subtitle: Text(_label(row)),
+              trailing: _heart(row),
+              onTap: _busy ? null : () => _select(row),
+            ),
           ),
-          Slider(
-            min: 100,
-            max: 5000,
-            divisions: 49,
-            value: ((draft['radius'] as num?)?.toDouble() ?? 500)
-                .clamp(100.0, 5000.0)
-                .toDouble(),
-            onChanged: _busy
-                ? null
-                : (radius) {
-                    setState(() => _draft = {...draft, 'radius': radius});
-                  },
-          ),
-          FilledButton.icon(
-            onPressed: _busy || _syncError != null || _trip == null
-                ? null
-                : () => _command('start', draft),
-            icon: const Icon(Icons.directions_bus_outlined),
-            label: const Text('Iniciar viaje'),
-          ),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton(
-                onPressed: _busy ? null : () => _store('alarms'),
-                child: const Text('Guardar alarma'),
-              ),
-              TextButton(
-                onPressed: _busy ? null : () => _store('favorites'),
-                child: const Text('Guardar favorito'),
-              ),
-              TextButton(
-                onPressed: _busy ? null : _simulate,
-                child: const Text('Simular viaje'),
-              ),
-            ],
-          ),
-        ],
-        const Divider(),
-        Text(
-          'Alarmas guardadas',
-          style: Theme.of(context).textTheme.titleLarge,
+          filter: (row) => _flag(row, 'favorite'),
         ),
-        ..._library('alarms', 'Todavía no hay alarmas guardadas.'),
       ],
     ];
   }
 
-  List<Widget> _library(String kind, String empty) => ref
-      .watch(libraryProvider(kind))
-      .when(
-        loading: () => [const Center(child: CircularProgressIndicator())],
-        error: (error, _) => [
-          Text(_message(error)),
-          TextButton(
-            onPressed: () => ref.invalidate(libraryProvider(kind)),
-            child: const Text('Reintentar'),
-          ),
+  List<Widget> _rows(
+    AsyncValue<List<Fields>> state,
+    String empty,
+    Widget Function(Fields) buildRow, {
+    bool Function(Fields)? filter,
+    String kind = 'alarms',
+  }) => state.when(
+    loading: () => [const Center(child: CircularProgressIndicator())],
+    error: (error, _) => [
+      Text(_message(error)),
+      TextButton(
+        onPressed: () => ref.invalidate(libraryProvider(kind)),
+        child: const Text('Reintentar'),
+      ),
+    ],
+    data: (rows) {
+      final visible = filter == null ? rows : rows.where(filter).toList();
+      return visible.isEmpty
+          ? [_glass(Text(empty))]
+          : visible.map(buildRow).toList();
+    },
+  );
+
+  List<Widget> _alarms(AsyncValue<List<Fields>> alarms) => [
+    _section('Tus geocercas'),
+    const Text('Cada alarma vigila todo el día en las fechas seleccionadas.'),
+    const SizedBox(height: 8),
+    ..._rows(
+      alarms.whenData(
+        (rows) => [
+          ...rows.where((row) => row['id'] == _highlightedAlarm),
+          ...rows.where((row) => row['id'] != _highlightedAlarm),
         ],
-        data: (rows) => rows.isEmpty
-            ? [Text(empty)]
-            : [
-                for (final row in rows)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(row['name']?.toString() ?? 'Destino'),
-                    subtitle: kind == 'history'
-                        ? Text(
-                            [
-                              switch (row['phase'] ?? row['state']) {
-                                'completed' => 'Completado',
-                                'cancelled' => 'Cancelado',
-                                'triggered' => 'Llegada registrada',
-                                'active' => 'Activo',
-                                _ => 'Viaje registrado',
-                              },
-                              if (row['simulated'] == true ||
-                                  row['simulated'] == 1)
-                                'Simulación',
-                            ].join(' · '),
-                          )
-                        : null,
-                    onTap: _showTrip || _busy || kind == 'history'
+      ),
+      'Crea una alarma eligiendo un destino en Inicio.',
+      _alarmCard,
+    ),
+  ];
+
+  Widget _alarmCard(Fields row) {
+    final enabled = _flag(row, 'enabled');
+    final active = _flag(row, 'activeToday');
+    final paused = enabled && row['pausedDate'] == _today();
+    final selected = _highlightedAlarm == row['id'];
+    final status = active
+        ? 'Activa hoy'
+        : paused
+        ? 'Pausada hoy'
+        : enabled
+        ? 'Programada para otros días'
+        : 'Inactiva';
+    final days = (row['days'] as int?) ?? 127;
+    return _glass(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(active ? Icons.alarm_on : Icons.alarm_off_outlined),
+            title: Text(_name(row)),
+            subtitle: Text(
+              '${_label(row)} · ${(row['radius'] as num).round()} m',
+            ),
+            trailing: _heart(row),
+            onTap: () =>
+                setState(() => _highlightedAlarm = selected ? null : row['id']),
+          ),
+          Text(status, style: Theme.of(context).textTheme.titleSmall),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (var day = 0; day < _week.length; day++)
+                if ((days & (1 << day)) != 0)
+                  Tooltip(
+                    message: _weekNames[day],
+                    child: Chip(label: Text(_week[day])),
+                  ),
+            ],
+          ),
+          Wrap(
+            spacing: 6,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : () => _changeState(row),
+                icon: Icon(enabled && !paused ? Icons.pause : Icons.play_arrow),
+                label: Text(
+                  paused
+                      ? 'Opciones de pausa'
+                      : enabled
+                      ? 'Desactivar'
+                      : 'Activar',
+                ),
+              ),
+              IconButton(
+                tooltip: 'Editar alarma',
+                onPressed: _busy ? null : () => _edit(row),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
+                tooltip: 'Eliminar alarma',
+                onPressed: _busy ? null : () => _deleteAlarm(row),
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
+          ),
+          if (selected)
+            Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _select(row),
+                  icon: const Icon(Icons.map_outlined),
+                  label: const Text('Ver en el mapa'),
+                ),
+                if (active)
+                  FilledButton.icon(
+                    onPressed: _busy || _syncError != null || _trip == null
                         ? null
-                        : () => _select({
-                            if (kind == 'alarms' && row['id'] != null)
-                              'id': row['id'],
-                            'name': row['name'],
-                            'latitude': row['latitude'],
-                            'longitude': row['longitude'],
-                            'radius': row['radius'] ?? 500.0,
-                          }),
-                    trailing: kind == 'history' || row['id'] == null
-                        ? null
-                        : IconButton(
-                            tooltip: 'Eliminar ${row['name']}',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: _busy
-                                ? null
-                                : () async {
-                                    if (!await _confirm(
-                                          '¿Eliminar este destino?',
-                                          'Eliminar',
-                                        ) ||
-                                        !mounted) {
-                                      return;
-                                    }
-                                    await _run(() async {
-                                      await Native.send('delete', {
-                                        'kind': kind,
-                                        'id': row['id'],
-                                      });
-                                      if (!mounted) return;
-                                      if (kind == 'alarms' &&
-                                          _draft?['id'] == row['id']) {
-                                        setState(() => _draft = null);
-                                      }
-                                      ref.invalidate(libraryProvider(kind));
-                                    });
-                                  },
-                          ),
+                        : () => _command('start', row),
+                    icon: const Icon(Icons.directions_bus_outlined),
+                    label: const Text('Iniciar viaje manual'),
                   ),
               ],
-      );
+            ),
+        ],
+      ),
+      highlighted: selected,
+    );
+  }
+
+  List<Widget> _history() => _rows(
+    ref.watch(libraryProvider('history')),
+    'Todavía no hay viajes registrados.',
+    (row) => _glass(
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.history),
+        title: Text(_name(row)),
+        subtitle: Text(
+          [
+            switch (row['phase'] ?? row['state']) {
+              'completed' => 'Completado',
+              'cancelled' => 'Cancelado',
+              'triggered' => 'Llegada registrada',
+              'active' => 'Activo',
+              _ => 'Viaje registrado',
+            },
+            if (_flag(row, 'simulated')) 'Simulación',
+          ].join(' · '),
+        ),
+      ),
+    ),
+    kind: 'history',
+  );
 
   List<Widget> _settings() => ref
       .watch(settingsProvider)
@@ -720,6 +1147,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   'sound': settings['sound'] != false,
                   'vibration': settings['vibration'] != false,
                   'theme': theme,
+                  'arrivalNotification':
+                      settings['arrivalNotification'] != false,
                   ...changes,
                 });
                 if (mounted) ref.invalidate(settingsProvider);
@@ -728,81 +1157,201 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
           }
 
           return [
-            SwitchListTile(
-              title: const Text('Sonido'),
-              value: settings['sound'] != false,
-              onChanged: _busy ? null : (value) => update({'sound': value}),
+            _section('Alertas y apariencia'),
+            const Text(
+              'Sonido y vibración se aplican a viajes manuales y sirven como valores iniciales al crear alarmas. Cada alarma programada conserva sus propios ajustes.',
             ),
-            SwitchListTile(
-              title: const Text('Vibración'),
-              value: settings['vibration'] != false,
-              onChanged: _busy ? null : (value) => update({'vibration': value}),
+            _glass(
+              Column(
+                children: [
+                  SwitchListTile(
+                    secondary: const Icon(Icons.volume_up_outlined),
+                    title: const Text('Sonido'),
+                    value: settings['sound'] != false,
+                    onChanged: _busy
+                        ? null
+                        : (value) => update({'sound': value}),
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.vibration),
+                    title: const Text('Vibración'),
+                    value: settings['vibration'] != false,
+                    onChanged: _busy
+                        ? null
+                        : (value) => update({'vibration': value}),
+                  ),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.notifications_active_outlined),
+                    title: const Text('Notificación de llegada'),
+                    subtitle: const Text(
+                      'Muestra una notificación cuando entras en la geocerca.',
+                    ),
+                    value: settings['arrivalNotification'] != false,
+                    onChanged: _busy
+                        ? null
+                        : (value) => update({'arrivalNotification': value}),
+                  ),
+                  DropdownButton<String>(
+                    value: theme,
+                    isExpanded: true,
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'system',
+                        child: Text('Tema del sistema'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'light',
+                        child: Text('Tema claro'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'dark',
+                        child: Text('Tema oscuro'),
+                      ),
+                    ],
+                    onChanged: _busy
+                        ? null
+                        : (value) {
+                            if (value != null) update({'theme': value});
+                          },
+                  ),
+                ],
+              ),
             ),
-            DropdownButton<String>(
-              value: theme,
-              isExpanded: true,
-              items: const [
-                DropdownMenuItem(
-                  value: 'system',
-                  child: Text('Tema del sistema'),
-                ),
-                DropdownMenuItem(value: 'light', child: Text('Tema claro')),
-                DropdownMenuItem(value: 'dark', child: Text('Tema oscuro')),
-              ],
-              onChanged: _busy
-                  ? null
-                  : (value) {
-                      if (value != null) update({'theme': value});
-                    },
-            ),
+            ..._monitoring(),
           ];
         },
       );
 
+  List<Widget> _monitoring() => [
+    const SizedBox(height: 12),
+    _section('Permisos y monitoreo'),
+    _glass(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ref
+              .watch(monitoringProvider)
+              .when(
+                loading: () => const LinearProgressIndicator(),
+                error: (_, _) => TextButton.icon(
+                  onPressed: () => ref.invalidate(monitoringProvider),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Consultar estado del servicio'),
+                ),
+                data: (status) => Column(
+                  children: [
+                    for (final item in const {
+                      'running': 'Monitoreo',
+                      'location': 'Ubicación precisa',
+                      'notifications': 'Notificaciones Android',
+                      'background': 'Ubicación en segundo plano',
+                    }.entries)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          status[item.key] == true
+                              ? Icons.check_circle_outline
+                              : Icons.info_outline,
+                        ),
+                        title: Text(item.value),
+                        subtitle: Text(switch (status[item.key]) {
+                          true => 'Habilitado',
+                          false => 'Deshabilitado',
+                          _ => 'Sin información',
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => _run(() async {
+                    await Native.send('openNotificationSettings');
+                    if (mounted) ref.invalidate(monitoringProvider);
+                  }),
+            icon: const Icon(Icons.notifications_outlined),
+            label: const Text('Ajustes de notificaciones'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => _run(() async {
+                    await Native.send('openBackgroundSettings');
+                    if (mounted) ref.invalidate(monitoringProvider);
+                  }),
+            icon: const Icon(Icons.location_on_outlined),
+            label: const Text('Permisos de ubicación'),
+          ),
+          const Text(
+            'Para recuperar la vigilancia tras reiniciar el teléfono, abre Permisos de ubicación y selecciona «Permitir siempre».',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Si fuerzas la detención desde Android, vuelve a abrir GeoAlarm para reactivar el monitoreo.',
+          ),
+        ],
+      ),
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final tab = _showTrip ? 0 : _tab;
+    final alarms = ref.watch(libraryProvider('alarms'));
+    final scheme = Theme.of(context).colorScheme;
     if (tab != 0) _mapReady = false;
     return Scaffold(
       appBar: AppBar(
-        title: Text(['GeoAlarm', 'Favoritos', 'Historial', 'Ajustes'][tab]),
+        title: Text(['GeoAlarm', 'Alarmas', 'Historial', 'Ajustes'][tab]),
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          controller: _scroll,
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_busy) const LinearProgressIndicator(),
-              if (_trip?['gps'] == 'storage_error')
-                const ListTile(
-                  leading: Icon(Icons.storage_outlined),
-                  title: Text('No se pudo guardar el estado del viaje.'),
-                ),
-              if (_error case final error?)
-                ListTile(
-                  title: Text(error),
-                  leading: const Icon(Icons.error_outline),
-                ),
-              if (_syncError case final error?)
-                ListTile(
-                  title: Text(error),
-                  trailing: TextButton(
-                    onPressed: _busy ? null : _refresh,
-                    child: const Text('Reintentar'),
-                  ),
-                ),
-              ...switch (tab) {
-                1 => _library(
-                  'favorites',
-                  'Todavía no hay destinos favoritos.',
-                ),
-                2 => _library('history', 'Todavía no hay viajes registrados.'),
-                3 => _settings(),
-                _ => _home(),
-              },
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              scheme.primaryContainer,
+              scheme.surface,
+              scheme.secondaryContainer,
             ],
+          ),
+        ),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            controller: _scroll,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_busy) const LinearProgressIndicator(),
+                if (_trip?['gps'] == 'storage_error')
+                  const ListTile(
+                    leading: Icon(Icons.storage_outlined),
+                    title: Text('No se pudo guardar el estado del viaje.'),
+                  ),
+                if (_error case final error?)
+                  ListTile(
+                    title: Text(error),
+                    leading: const Icon(Icons.error_outline),
+                  ),
+                if (_syncError case final error?)
+                  ListTile(
+                    title: Text(error),
+                    trailing: TextButton(
+                      onPressed: _busy ? null : _refresh,
+                      child: const Text('Reintentar'),
+                    ),
+                  ),
+                ...switch (tab) {
+                  1 => _alarms(alarms),
+                  2 => _history(),
+                  3 => _settings(),
+                  _ => _home(alarms),
+                },
+              ],
+            ),
           ),
         ),
       ),
@@ -812,15 +1361,19 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               selectedIndex: tab,
               onDestinationSelected: _busy
                   ? null
-                  : (value) => setState(() => _tab = value),
+                  : (value) {
+                      setState(() => _tab = value);
+                      _revealTrip();
+                    },
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.map_outlined),
                   label: 'Inicio',
                 ),
                 NavigationDestination(
-                  icon: Icon(Icons.favorite_outline),
-                  label: 'Favoritos',
+                  icon: Icon(Icons.alarm_outlined),
+                  selectedIcon: Icon(Icons.alarm),
+                  label: 'Alarmas',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.history),
@@ -836,9 +1389,21 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 }
 
+const _week = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const _weekNames = [
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+  'Domingo',
+];
+
 class _DestinationForm extends StatefulWidget {
-  const _DestinationForm({this.initial});
+  const _DestinationForm({this.initial, this.defaults});
   final Fields? initial;
+  final Fields? defaults;
 
   @override
   State<_DestinationForm> createState() => _DestinationFormState();
@@ -847,7 +1412,14 @@ class _DestinationForm extends StatefulWidget {
 class _DestinationFormState extends State<_DestinationForm> {
   final _form = GlobalKey<FormState>();
   late final _name = _controller('name');
+  late final _label = _controller('destinationLabel');
   late final _latitude = _controller('latitude');
+  late int _days = widget.initial?['days'] as int? ?? 127;
+  late double _radius = (widget.initial?['radius'] as num?)?.toDouble() ?? 500;
+  late bool _sound =
+      (widget.initial?['sound'] ?? widget.defaults?['sound']) != false;
+  late bool _vibration =
+      (widget.initial?['vibration'] ?? widget.defaults?['vibration']) != false;
   late final _longitude = _controller('longitude');
 
   TextEditingController _controller(String key) =>
@@ -878,6 +1450,7 @@ class _DestinationFormState extends State<_DestinationForm> {
   @override
   void dispose() {
     _name.dispose();
+    _label.dispose();
     _latitude.dispose();
     _longitude.dispose();
     super.dispose();
@@ -905,28 +1478,85 @@ class _DestinationFormState extends State<_DestinationForm> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _name,
-              decoration: const InputDecoration(labelText: 'Nombre'),
+              decoration: const InputDecoration(
+                labelText: 'Nombre de la alarma',
+              ),
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'Ingresa el nombre del destino'
                   : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _label,
+              decoration: const InputDecoration(labelText: 'Destino'),
             ),
             const SizedBox(height: 12),
             _coordinate(_latitude, 'Latitud', 90),
             const SizedBox(height: 12),
             _coordinate(_longitude, 'Longitud', 180),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: () {
-                if (!_form.currentState!.validate()) return;
-                Navigator.pop(context, <String, Object?>{
-                  ...?widget.initial,
-                  'name': _name.text.trim(),
-                  'latitude': _number(_latitude.text)!,
-                  'longitude': _number(_longitude.text)!,
-                  'radius': widget.initial?['radius'] ?? 500.0,
-                });
-              },
-              child: const Text('Aplicar destino'),
+            Text('Radio · ${_radius.round()} m'),
+            Slider(
+              value: _radius,
+              min: 100,
+              max: 5000,
+              divisions: 49,
+              onChanged: (value) => setState(() => _radius = value),
+            ),
+            Text(
+              'Días activos',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (var day = 0; day < _week.length; day++)
+                  FilterChip(
+                    label: Text(_week[day]),
+                    tooltip: _weekNames[day],
+                    selected: (_days & (1 << day)) != 0,
+                    onSelected: (_) => setState(() => _days ^= 1 << day),
+                  ),
+              ],
+            ),
+            if (_days == 0) const Text('Selecciona al menos un día.'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Sonido'),
+              value: _sound,
+              onChanged: (value) => setState(() => _sound = value),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Vibración'),
+              value: _vibration,
+              onChanged: (value) => setState(() => _vibration = value),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.bookmark_add_outlined),
+              onPressed: _days == 0
+                  ? null
+                  : () {
+                      if (!_form.currentState!.validate()) return;
+                      Navigator.pop(context, <String, Object?>{
+                        ...?widget.initial,
+                        'name': _name.text.trim(),
+                        'latitude': _number(_latitude.text)!,
+                        'longitude': _number(_longitude.text)!,
+                        'radius': _radius,
+                        'destinationLabel': _label.text.trim().isEmpty
+                            ? _name.text.trim()
+                            : _label.text.trim(),
+                        'days': _days,
+                        'sound': _sound,
+                        'vibration': _vibration,
+                      });
+                    },
+              label: Text(
+                widget.initial?['id'] == null
+                    ? 'Aplicar destino'
+                    : 'Guardar cambios',
+              ),
             ),
           ],
         ),

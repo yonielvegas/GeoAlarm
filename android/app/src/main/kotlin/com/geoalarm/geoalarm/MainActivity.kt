@@ -15,7 +15,6 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -46,6 +45,34 @@ class MainActivity : FlutterActivity() {
         })
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        if (::store.isInitialized) runCatching { syncMonitor() }
+    }
+
+    private fun syncMonitor() {
+        val watch = Intent(this, TripService::class.java).setAction(WATCH_ALARMS)
+        if (TripSession.service != null) {
+            startService(watch)
+        } else if (store.hasScheduledAlarms() && hasPreciseLocation()) {
+            startForegroundService(watch)
+        }
+    }
+
+    private fun hasPreciseLocation() =
+        checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun monitoringStatus(): Map<String, Boolean> {
+        val notifications = getSystemService(android.app.NotificationManager::class.java)
+        return mapOf(
+            "running" to TripSession.monitoring,
+            "location" to hasPreciseLocation(),
+            "gps" to getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER),
+            "notifications" to notifications.areNotificationsEnabled(),
+            "background" to hasBackgroundLocation(this)
+        )
+    }
+
     private fun snapshot(): Map<String, Any?> {
         if (TripSession.snapshot["phase"] != "idle") return TripSession.snapshot
         val arrival = store.list("history").firstOrNull { it["phase"] == "triggered" }
@@ -59,13 +86,49 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "snapshot" -> result.success(snapshot())
                 "list" -> result.success(store.list(requireNotNull(call.argument<String>("kind"))))
-                "save" -> result.success(store.save(
-                    requireNotNull(call.argument<String>("kind")), call.argument<Number>("id")?.toLong(),
-                    destination(call), call.argument<String>("phase")
-                ))
+                "save" -> {
+                    val kind = requireNotNull(call.argument<String>("kind"))
+                    val args = (call.arguments as? Map<*, *>).orEmpty().filterKeys {
+                        it !in setOf("enabled", "pausedDate")
+                    }
+                    val id = store.save(kind, call.argument<Number>("id")?.toLong(), destination(call),
+                        call.argument<String>("phase"), args)
+                    if (kind == "alarms") syncMonitor()
+                    result.success(id)
+                }
                 "delete" -> {
                     store.delete(requireNotNull(call.argument<String>("kind")), requireNotNull(call.argument<Number>("id")).toLong())
+                    syncMonitor()
                     result.success(null)
+                }
+                "setAlarmState" -> {
+                    val id = requireNotNull(call.argument<Number>("id")).toLong()
+                    val mode = requireNotNull(call.argument<String>("mode"))
+                    val update = {
+                        runCatching {
+                            store.setAlarmState(id, mode)
+                            syncMonitor()
+                        }.fold({ result.success(monitoringStatus()) }, {
+                            result.error("schedule_update", "No se pudo actualizar el monitoreo. Revisa los permisos y vuelve a abrir GeoAlarm.", null)
+                        })
+                    }
+                    if (mode == "enable") withLocation(result) { withNotifications(result, update) } else update()
+                }
+                "monitoringStatus" -> result.success(monitoringStatus())
+                "openNotificationSettings" -> {
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                    result.success(null)
+                }
+                "openBackgroundSettings" -> {
+                    if (Build.VERSION.SDK_INT == 29 && hasPreciseLocation() && !hasBackgroundLocation(this)) {
+                        requestOnce(result, arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
+                            result.success(monitoringStatus())
+                        }
+                    } else {
+                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
+                        result.success(null)
+                    }
                 }
                 "settings" -> result.success(store.settings())
                 "saveSettings" -> {
@@ -75,7 +138,8 @@ class MainActivity : FlutterActivity() {
                 "locate" -> withLocation(result) { locate(result) }
                 "start" -> {
                     val target = destination(call)
-                    withLocation(result) { withNotifications(result) { start(target, result) } }
+                    val id = call.argument<Number>("id")?.toLong()
+                    withLocation(result) { withNotifications(result) { start(target, id, result) } }
                 }
                 "cancel" -> {
                     TripSession.service?.cancel(call.argument<Number>("id")?.toLong())
@@ -91,7 +155,10 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(snapshot())
                 }
-                "search" -> search(requireNotNull(call.argument<String>("query")).trim(), result)
+                "search" -> search(
+                    requireNotNull(call.argument<String>("query")).trim(),
+                    call.argument<Number>("latitude")?.toDouble(), call.argument<Number>("longitude")?.toDouble(), result
+                )
                 "openSettings" -> {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
                     result.success(null)
@@ -152,8 +219,8 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun start(target: Destination, result: MethodChannel.Result) {
-        if (TripSession.service != null || TripSession.pending != null || snapshot()["phase"] == "triggered") {
+    private fun start(target: Destination, alarmId: Long?, result: MethodChannel.Result) {
+        if (TripSession.pending != null || snapshot()["phase"] in setOf("active", "triggered")) {
             result.error("trip_busy", "Primero termina el viaje actual.", null)
             return
         }
@@ -162,12 +229,28 @@ class MainActivity : FlutterActivity() {
             return
         }
         try {
-            store.recoverInterrupted()
+            if (TripSession.service == null) store.recoverInterrupted()
         } catch (error: RuntimeException) {
             result.error("storage_error", "No se pudo guardar el viaje. Revisa el almacenamiento.", null)
             return
         }
-        TripSession.pending = target
+        val trip = try {
+            if (alarmId == null) {
+                val prefs = store.settings()
+                ManualTrip(target, prefs["sound"] != false, prefs["vibration"] != false)
+            } else {
+                val alarm = store.scheduledAlarms().firstOrNull { it.id == alarmId }
+                if (alarm == null) {
+                    result.error("alarm_inactive", "La alarma no está activa hoy.", null)
+                    return
+                }
+                ManualTrip(alarm.destination, alarm.sound, alarm.vibration)
+            }
+        } catch (error: RuntimeException) {
+            result.error("storage_error", "No se pudo leer la configuración de la alarma.", null)
+            return
+        }
+        TripSession.pending = trip
         val reply: (String?) -> Unit = { error ->
             if (error == null) result.success(snapshot()) else result.error("start_failed", error, null)
         }
@@ -228,25 +311,32 @@ class MainActivity : FlutterActivity() {
         }, 15000)
     }
 
-    private fun search(query: String, result: MethodChannel.Result) {
+    private fun search(query: String, latitude: Double?, longitude: Double?, result: MethodChannel.Result) {
         if (query.length !in 2..200 || !Geocoder.isPresent()) {
-            result.error("search_unavailable", "La búsqueda no está disponible. Puedes ingresar coordenadas.", null)
+            result.error("search_unavailable", "Escribe al menos dos caracteres o elige el destino en el mapa.", null)
             return
         }
+
+        var completed = false
+        fun deliver(rows: List<Map<String, Any>>?) {
+            if (completed) return
+            completed = true
+            if (rows != null) result.success(rows)
+            else result.error("search_failed", "El buscador no respondió. Puedes elegir el destino en el mapa.", null)
+        }
+
+        handler.postDelayed({ deliver(null) }, 12000)
+        val lastKnown = if ((latitude == null || longitude == null) && hasPreciseLocation()) {
+            runCatching {
+                getSystemService(LocationManager::class.java).getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                    ?.takeIf { android.os.SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos in 0L..300_000_000_000L }
+            }.getOrNull()
+        } else null
         searchWorker.execute {
-            try {
-                @Suppress("DEPRECATION")
-                val addresses = Geocoder(applicationContext, Locale.getDefault()).getFromLocationName(query, 8).orEmpty()
-                val entries = addresses.filter { it.hasLatitude() && it.hasLongitude() }.map {
-                    mapOf("name" to (it.getAddressLine(0) ?: query), "latitude" to it.latitude, "longitude" to it.longitude)
-                }
-                handler.post { result.success(entries) }
-            } catch (_: Exception) {
-                handler.post { result.error("search_failed", "No se pudo consultar el buscador. Revisa tu conexión.", null) }
-            }
+            val rows = runCatching { PanamaSearch(applicationContext).find(query, latitude ?: lastKnown?.latitude, longitude ?: lastKnown?.longitude) }.getOrNull()
+            handler.post { deliver(rows) }
         }
     }
-
     override fun onDestroy() {
         if (TripSession.sink === eventListener) TripSession.sink = null
         searchWorker.shutdownNow()
