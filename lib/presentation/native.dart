@@ -32,3 +32,7 @@ final settingsProvider = FutureProvider<Fields>(
 final libraryProvider = FutureProvider.autoDispose.family<List<Fields>, String>(
   (ref, kind) => Native.rows('list', {'kind': kind}),
 );
+
+final monitoringProvider = FutureProvider.autoDispose<Fields>(
+  (ref) => Native.read('monitoringStatus'),
+);

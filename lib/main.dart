@@ -22,12 +22,20 @@ class _App extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider).valueOrNull;
     ThemeData theme(Brightness brightness) => ThemeData(
-      colorSchemeSeed: const Color(0xFF00866A),
+      colorSchemeSeed: const Color(0xFF1859CB),
       brightness: brightness,
       useMaterial3: true,
-      inputDecorationTheme: const InputDecorationTheme(
-        border: OutlineInputBorder(),
+      appBarTheme: const AppBarTheme(
+        centerTitle: false,
+        elevation: 0,
+        scrolledUnderElevation: 0,
       ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      navigationBarTheme: const NavigationBarThemeData(height: 72),
+      bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true),
     );
 
     return MaterialApp(
