@@ -161,6 +161,12 @@ class MainActivity : FlutterActivity() {
             result.error("gps_disabled", "Activa la ubicación del teléfono.", null)
             return
         }
+        try {
+            store.recoverInterrupted()
+        } catch (error: RuntimeException) {
+            result.error("storage_error", "No se pudo guardar el viaje. Revisa el almacenamiento.", null)
+            return
+        }
         TripSession.pending = target
         val reply: (String?) -> Unit = { error ->
             if (error == null) result.success(snapshot()) else result.error("start_failed", error, null)

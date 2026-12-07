@@ -775,6 +775,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_busy) const LinearProgressIndicator(),
+              if (_trip?['gps'] == 'storage_error')
+                const ListTile(
+                  leading: Icon(Icons.storage_outlined),
+                  title: Text('No se pudo guardar el estado del viaje.'),
+                ),
               if (_error case final error?)
                 ListTile(
                   title: Text(error),

@@ -30,6 +30,18 @@ internal fun fresh(location: Location): Boolean {
         location.accuracy in 0f..100f
 }
 
+internal const val CANCEL_TRIP = "com.geoalarm.geoalarm.CANCEL_TRIP"
+internal const val ACKNOWLEDGE_ARRIVAL = "com.geoalarm.geoalarm.ACKNOWLEDGE_ARRIVAL"
+
+internal fun notificationTransition(action: String?, phase: String, expectedId: Long?, requestedId: Long): String? {
+    if (expectedId == null || requestedId != expectedId) return null
+    return when {
+        action == CANCEL_TRIP && phase == "active" -> "cancelled"
+        action == ACKNOWLEDGE_ARRIVAL && phase == "triggered" -> "completed"
+        else -> null
+    }
+}
+
 internal object TripSession {
     var service: TripService? = null
     var pending: Destination? = null
@@ -91,11 +103,9 @@ class TripService : Service(), LocationListener {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) {
-            if (intent.getLongExtra("id", -1) == tripId) {
-                if (phase == "triggered") closeTrip("completed")
-                if (phase == "active") closeTrip("cancelled")
-            }
+        val action = intent?.action
+        if (action == CANCEL_TRIP || action == ACKNOWLEDGE_ARRIVAL) {
+            notificationTransition(action, phase, tripId, intent.getLongExtra("id", -1))?.let { closeTrip(it) }
             if (phase == "idle") stopSelf()
             return START_NOT_STICKY
         }
@@ -117,7 +127,7 @@ class TripService : Service(), LocationListener {
             locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
         } catch (error: RuntimeException) {
             val id = tripId
-            if (id != null) store.transition(id, "active", "cancelled")
+            if (id != null) runCatching { store.transition(id, "active", "cancelled") }
             phase = "cancelled"
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -139,10 +149,14 @@ class TripService : Service(), LocationListener {
         val distance = distanceMeters(location, target)
         if (location.accuracy <= target.radius / 2 && distance <= target.radius) {
             val id = tripId ?: return
-            if (!store.transition(id, "active", "triggered")) return
+            val persisted = runCatching { store.transition(id, "active", "triggered") }
+            if (persisted.getOrNull() == false) return
+            if (persisted.isFailure) {
+                android.util.Log.e("GeoAlarm", "No se pudo registrar la llegada", persisted.exceptionOrNull())
+            }
             phase = "triggered"
             releaseGps()
-            emit("waiting")
+            emit(if (persisted.isSuccess) "waiting" else "storage_error")
             notifications.notify(NOTICE, notification(true))
             alert()
         } else {
@@ -166,11 +180,16 @@ class TripService : Service(), LocationListener {
 
     private fun closeTrip(next: String, gps: String = "waiting"): Boolean {
         val id = tripId ?: return false
-        if (!store.transition(id, phase, next)) return false
+        val previous = phase
+        val persisted = runCatching {
+            store.transition(id, previous, next) ||
+                (previous == "triggered" && store.transition(id, "active", next))
+        }.getOrDefault(false)
+        if (!persisted) android.util.Log.e("GeoAlarm", "No se pudo guardar el cierre del viaje")
         phase = next
         releaseGps()
         stopAlert()
-        emit(gps)
+        emit(if (persisted) gps else "storage_error")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         return true
@@ -200,7 +219,7 @@ class TripService : Service(), LocationListener {
             .setOngoing(true)
         tripId?.let { id ->
             val stop = PendingIntent.getService(this, id.hashCode(), Intent(this, TripService::class.java).apply {
-                action = STOP
+                action = if (arrival) ACKNOWLEDGE_ARRIVAL else CANCEL_TRIP
                 putExtra("id", id)
             }, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             builder.addAction(Notification.Action.Builder(null, if (arrival) "Detener alarma" else "Cancelar viaje", stop).build())
@@ -245,7 +264,7 @@ class TripService : Service(), LocationListener {
         releaseGps()
         stopAlert()
         if (phase == "active") {
-            tripId?.let { store.transition(it, "active", "cancelled") }
+            tripId?.let { id -> runCatching { store.transition(id, "active", "cancelled") } }
             phase = "cancelled"
             emit("waiting")
         }
@@ -257,6 +276,5 @@ class TripService : Service(), LocationListener {
     companion object {
         private const val CHANNEL = "geoalarm-travel"
         private const val NOTICE = 405
-        private const val STOP = "com.geoalarm.geoalarm.STOP"
     }
 }
