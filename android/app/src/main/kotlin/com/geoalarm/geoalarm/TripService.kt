@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.location.LocationRequest
 import android.os.*
 import kotlin.math.*
 
@@ -48,7 +49,12 @@ internal object TripSession {
 
     fun publish(value: Map<String, Any?>) {
         snapshot = value
-        sink?.invoke(value)
+        val listener = sink
+        runCatching { listener?.invoke(value) }.onFailure {
+            // A detached Flutter engine must never interrupt the Android watcher.
+            if (sink === listener) sink = null
+            android.util.Log.w("GeoAlarm", "Canal de interfaz desconectado", it)
+        }
     }
 }
 
@@ -62,6 +68,7 @@ class TripService : Service(), LocationListener {
     private var phase = "idle"
     private var fix: Location? = null
     private var listening = false
+    private var monitoringWakeLock: PowerManager.WakeLock? = null
     private val exitTracker = GeofenceExitTracker()
     private val queued = linkedMapOf<Long, ScheduledAlarm>()
     private var claimed = mutableSetOf<Long>()
@@ -77,6 +84,7 @@ class TripService : Service(), LocationListener {
                 return
             }
             val enabled = locations.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            keepMonitoringAwake(enabled)
             val current = fix?.takeIf { enabled && fresh(it) }
             val gps = when {
                 !enabled -> "disabled"
@@ -161,7 +169,15 @@ class TripService : Service(), LocationListener {
             return
         }
         fix = null
-        locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val request = LocationRequest.Builder(1_000L)
+                .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                .setMaxUpdateDelayMillis(0L)
+                .build()
+            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
+        } else {
+            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+        }
         listening = true
         TripSession.service = this
         TripSession.monitoring = true
@@ -328,7 +344,25 @@ class TripService : Service(), LocationListener {
         return builder.build()
     }
 
+    private fun keepMonitoringAwake(active: Boolean) {
+        if (!active) {
+            monitoringWakeLock?.let { if (it.isHeld) it.release() }
+            monitoringWakeLock = null
+            return
+        }
+        if (monitoringWakeLock?.isHeld == true) return
+        runCatching {
+            monitoringWakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GeoAlarm:monitoring")
+                .apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        }.onFailure { android.util.Log.w(TAG, "No se pudo mantener activo el monitoreo GPS", it) }
+    }
+
     private fun releaseGps() {
+        keepMonitoringAwake(false)
         clock.removeCallbacks(heartbeat)
         runCatching { locations.removeUpdates(this) }
         listening = false
