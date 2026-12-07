@@ -57,4 +57,21 @@ void main() {
     expect(trip['simulated'], isTrue);
     expect(trip['phase'], 'completed');
   }, skip: !Platform.isAndroid);
+
+  testWidgets('La prueba nativa inicia MediaPlayer y conserva el historial', (
+    _,
+  ) async {
+    final before = await rows('history');
+    try {
+      final result = await channel.invokeMapMethod<String, Object?>(
+        'startAlertPreview',
+        {'sound': true, 'vibration': false},
+      );
+      expect(result?['playing'], isTrue);
+      expect(result?['alarmVolume'], isA<int>());
+    } finally {
+      await channel.invokeMethod<void>('stopAlertPreview');
+    }
+    expect(await rows('history'), before);
+  }, skip: !Platform.isAndroid);
 }

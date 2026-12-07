@@ -23,6 +23,10 @@ class AlarmPage extends ConsumerStatefulWidget {
 class _AlarmPageState extends ConsumerState<AlarmPage>
     with WidgetsBindingObserver {
   final _map = MapController();
+  final _mapKey = GlobalKey();
+  LatLng? _pendingLocationCenter;
+  bool _locating = false;
+  String? _previewStatus;
   final _scroll = ScrollController();
   final _query = TextEditingController();
   StreamSubscription<Fields>? _events;
@@ -113,7 +117,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     }
     setState(() {
       _trip = snapshot;
-      if (_inTrip) _located = null;
       _syncError = null;
     });
     if (phaseChanged) {
@@ -201,26 +204,59 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   Future<void> _locate() => _run(() async {
-    final location = await Native.read('locate');
-    final point = _point(location);
-    if (point == null) {
-      throw PlatformException(
-        code: 'NO_LOCATION',
-        message:
-            'No hay ubicación reciente. Revisa el GPS y el permiso de ubicación.',
+    setState(() => _locating = true);
+    try {
+      final location = await Native.read('locate').timeout(
+        const Duration(seconds: 22),
+        onTimeout: () => throw PlatformException(
+          code: 'location_timeout',
+          message: 'La búsqueda tardó demasiado. Vuelve a intentar.',
+        ),
       );
+      final point = _point(location);
+      if (point == null) {
+        throw PlatformException(
+          code: 'location_invalid',
+          message: 'Android no devolvió una ubicación válida.',
+        );
+      }
+      if (!mounted) return;
+      _locationExpiry?.cancel();
+      setState(() {
+        _located = point;
+        _pendingLocationCenter = point;
+      });
+      _locationExpiry = Timer(
+        Duration(milliseconds: (location['validForMs'] as int?) ?? 15000),
+        () {
+          if (mounted) setState(() => _located = null);
+        },
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _centerOnLocation();
+        final context = _mapKey.currentContext;
+        if (context != null) {
+          unawaited(
+            Scrollable.ensureVisible(
+              context,
+              duration: const Duration(milliseconds: 260),
+              alignment: 0.15,
+            ),
+          );
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _locating = false);
     }
-    if (!mounted) return;
-    _locationExpiry?.cancel();
-    setState(() => _located = point);
-    _locationExpiry = Timer(
-      Duration(milliseconds: (location['validForMs'] as int?) ?? 20000),
-      () {
-        if (mounted) setState(() => _located = null);
-      },
-    );
-    if (_mapReady) _map.move(point, 15);
   });
+
+  void _centerOnLocation() {
+    final center = _pendingLocationCenter;
+    if (center == null || !_mapReady) return;
+    _pendingLocationCenter = null;
+    _map.move(center, 16);
+  }
 
   Future<void> _search() => _run(() async {
     final query = _query.text.trim();
@@ -449,17 +485,87 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       setState(() {});
       if (triggered) {
         _timer?.cancel();
-        unawaited(SystemSound.play(SystemSoundType.alert));
-        unawaited(HapticFeedback.heavyImpact());
+        unawaited(_startSimulationPreview(draft));
       }
     }
 
+    _previewStatus = null;
     _simulation = monitor;
     _simulationFinished = false;
     _tab = 0;
     tick();
     _revealTrip();
     _timer = Timer.periodic(const Duration(milliseconds: 650), (_) => tick());
+  }
+
+  String _alertStatus(Object? response) {
+    final status = response is Map ? response : const {};
+    final notes = <String>[
+      if (status['soundEnabled'] == true && status['alarmVolume'] == 0)
+        'El volumen de alarmas de Android está en cero.',
+      if (status['soundEnabled'] == true && status['playing'] != true)
+        'Android no pudo iniciar el tono.',
+      if (status['vibrationEnabled'] == true &&
+          status['vibrationRequested'] != true)
+        'Android no pudo iniciar la vibración.',
+      if (status['soundEnabled'] == false &&
+          status['vibrationEnabled'] == false)
+        'El sonido y la vibración están desactivados.',
+    ];
+    return notes.join(' ');
+  }
+
+  Future<void> _startSimulationPreview(Fields draft) async {
+    try {
+      final status = await Native.send('startAlertPreview', {
+        if (draft['sound'] is bool) 'sound': draft['sound'],
+        if (draft['vibration'] is bool) 'vibration': draft['vibration'],
+      });
+      if (mounted && _simulating) {
+        setState(() => _previewStatus = _alertStatus(status));
+      }
+    } catch (error) {
+      if (mounted && _simulating) {
+        setState(() => _previewStatus = _message(error));
+      }
+    }
+  }
+
+  Future<void> _testAlarm() async {
+    String? status;
+    await _run(() async {
+      status = _alertStatus(await Native.send('startAlertPreview'));
+    });
+    if (status == null) return;
+    try {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: const Text('Prueba de alarma'),
+          content: Text(
+            status!.isEmpty
+                ? 'Comprueba el sonido y la vibración en este teléfono.'
+                : status!,
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Detener alarma'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) {
+        await _run(() async {
+          await Native.send('stopAlertPreview');
+        });
+      } else {
+        await Native.send('stopAlertPreview');
+      }
+    }
   }
 
   Future<void> _finishSimulation() async {
@@ -477,6 +583,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     });
     final alarm = simulation.alarm;
     await _run(() async {
+      if (arrived) await Native.send('stopAlertPreview');
       await Native.send('save', {
         'kind': 'history',
         'phase': arrived ? 'completed' : 'cancelled',
@@ -489,17 +596,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     });
   }
 
-  Future<void> _cancel() async {
-    if (!await _confirm('¿Cancelar el viaje?', 'Cancelar viaje') || !mounted) {
-      return;
-    }
-    if (_simulating) {
-      await _finishSimulation();
-    } else if (_phase == 'active') {
-      await _command('cancel', {'id': _trip?['id']});
-    }
-  }
-
   Future<void> _command(String method, [Fields? args]) => _run(() async {
     await Native.send(method, args);
     await _refresh();
@@ -509,6 +605,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _events?.cancel();
+    if (_simulating && _simulation?.state == AlarmState.triggered) {
+      unawaited(
+        Native.send(
+          'stopAlertPreview',
+        ).then<void>((_) {}, onError: (Object _) {}),
+      );
+    }
     _timer?.cancel();
     _locationExpiry?.cancel();
     _calendarRefresh?.cancel();
@@ -564,11 +667,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               icon: const Icon(Icons.notifications_off_outlined),
               label: const Text('Detener alarma'),
             )
-          else
+          else if (simulation != null)
             OutlinedButton(
-              onPressed: _busy ? null : _cancel,
-              child: const Text('Cancelar viaje'),
+              onPressed: _busy ? null : _finishSimulation,
+              child: const Text('Detener simulación'),
             ),
+          if (simulation != null && (_previewStatus?.isNotEmpty ?? false))
+            Text(_previewStatus!),
         ],
       ),
     );
@@ -582,13 +687,16 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         ? Map<String, Object?>.from(_trip!['destination'] as Map)
         : _draft;
     final destination = _point(target);
-    final position = _inTrip
-        ? (_syncError == null && _trip?['gps'] == 'available'
-              ? _point(_trip)
-              : null)
-        : _located;
+    final position =
+        _located ??
+        (_inTrip
+            ? (_syncError == null && _trip?['gps'] == 'available'
+                  ? _point(_trip)
+                  : null)
+            : null);
     final scheme = Theme.of(context).colorScheme;
     return ClipRRect(
+      key: _mapKey,
       borderRadius: BorderRadius.circular(26),
       child: SizedBox(
         height: 340,
@@ -596,9 +704,12 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
           mapController: _map,
           options: MapOptions(
             initialCenter:
-                destination ?? position ?? const LatLng(8.98, -79.52),
+                position ?? destination ?? const LatLng(8.98, -79.52),
             initialZoom: destination == null ? 12 : 15,
-            onMapReady: () => _mapReady = true,
+            onMapReady: () {
+              _mapReady = true;
+              _centerOnLocation();
+            },
             onTap: (_, point) {
               if (!_showTrip && !_busy) {
                 _select(
@@ -880,7 +991,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             OutlinedButton.icon(
               onPressed: _busy ? null : _locate,
               icon: const Icon(Icons.my_location),
-              label: const Text('Mi ubicación'),
+              label: Text(_locating ? 'Buscando ubicación…' : 'Mi ubicación'),
             ),
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _edit(),
@@ -1082,14 +1193,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   icon: const Icon(Icons.map_outlined),
                   label: const Text('Ver en el mapa'),
                 ),
-                if (active)
-                  FilledButton.icon(
-                    onPressed: _busy || _syncError != null || _trip == null
-                        ? null
-                        : () => _command('start', row),
-                    icon: const Icon(Icons.directions_bus_outlined),
-                    label: const Text('Iniciar viaje manual'),
-                  ),
               ],
             ),
         ],
@@ -1158,8 +1261,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
           return [
             _section('Alertas y apariencia'),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _testAlarm,
+              icon: const Icon(Icons.notifications_active_outlined),
+              label: const Text('Probar alarma'),
+            ),
             const Text(
-              'Sonido y vibración se aplican a viajes manuales y sirven como valores iniciales al crear alarmas. Cada alarma programada conserva sus propios ajustes.',
+              'Sonido y vibración se aplican a la prueba y sirven como valores iniciales al crear alarmas. Cada alarma programada conserva sus propios ajustes.',
             ),
             _glass(
               Column(
@@ -1241,7 +1349,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 data: (status) => Column(
                   children: [
                     for (final item in const {
-                      'running': 'Monitoreo',
+                      'ready': 'Monitoreo con permisos completos',
+                      'running': 'Servicio en ejecución',
+                      'gps': 'GPS del dispositivo',
                       'location': 'Ubicación precisa',
                       'notifications': 'Notificaciones Android',
                       'background': 'Ubicación en segundo plano',

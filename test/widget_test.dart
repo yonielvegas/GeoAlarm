@@ -2,6 +2,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geoalarm/main.dart';
@@ -60,7 +61,7 @@ void main() {
     expect(find.text('Viaje a Parada de prueba'), findsOneWidget);
     expect(find.text('Se perdió la señal GPS'), findsOneWidget);
     expect(find.textContaining('en línea recta'), findsNothing);
-    expect(find.text('Cancelar viaje'), findsOneWidget);
+    expect(find.text('Cancelar viaje'), findsNothing);
   });
 
   testWidgets('Navegación y desactivación de una alarma semanal', (
@@ -126,7 +127,7 @@ void main() {
     expect(find.byTooltip('Viernes'), findsOneWidget);
     expect(find.byTooltip('Martes'), findsNothing);
     expect(find.byTooltip('Quitar de favoritos'), findsOneWidget);
-    expect(find.text('Iniciar viaje manual'), findsOneWidget);
+    expect(find.text('Iniciar viaje manual'), findsNothing);
 
     await tester.tap(find.text('Desactivar'));
     await tester.pumpAndSettle();
@@ -148,4 +149,127 @@ void main() {
     expect(find.text('Inactiva'), findsOneWidget);
     expect(modes, ['today', 'always']);
   });
+
+  testWidgets('Probar alarma usa el puente nativo y detiene la prueba', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final calls = <String>[];
+    const channel = MethodChannel('geoalarm/native');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return switch (call.method) {
+        'list' => <Object?>[],
+        'settings' || 'snapshot' || 'monitoringStatus' => <String, Object?>{},
+        'startAlertPreview' => {
+          'soundEnabled': true,
+          'playing': true,
+          'alarmVolume': 4,
+          'vibrationEnabled': true,
+          'vibrationRequested': true,
+        },
+        'stopAlertPreview' => null,
+        _ => throw MissingPluginException(call.method),
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const GeoAlarmApp());
+    await tester.pump();
+    await tester.tap(find.text('Ajustes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Probar alarma'));
+    await tester.pumpAndSettle();
+    expect(find.text('Prueba de alarma'), findsOneWidget);
+    await tester.tap(find.text('Detener alarma'));
+    await tester.pumpAndSettle();
+    expect(calls.where((name) => name.endsWith('AlertPreview')), [
+      'startAlertPreview',
+      'stopAlertPreview',
+    ]);
+    expect(calls, isNot(contains('locate')));
+  });
+
+  testWidgets('Mi ubicación obtiene una posición y centra el mapa', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1050));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const channel = MethodChannel('geoalarm/native');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return switch (call.method) {
+        'list' => <Object?>[],
+        'settings' || 'snapshot' => <String, Object?>{},
+        'locate' => {
+          'latitude': 8.91,
+          'longitude': -79.64,
+          'validForMs': 15000,
+        },
+        _ => throw MissingPluginException(call.method),
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const GeoAlarmApp());
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Mi ubicación'));
+    await tester.tap(find.text('Mi ubicación'));
+    await tester.pumpAndSettle();
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.mapController!.camera.center.latitude, closeTo(8.91, .0001));
+    expect(map.mapController!.camera.center.longitude, closeTo(-79.64, .0001));
+    expect(find.byIcon(Icons.my_location), findsWidgets);
+    expect(find.text('Guardar alarma'), findsNothing);
+  });
+
+  testWidgets(
+    'La llegada simulada inicia la alerta y registra solo al detener',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final calls = <MethodCall>[];
+      const channel = MethodChannel('geoalarm/native');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return switch (call.method) {
+          'list' => <Object?>[],
+          'settings' || 'snapshot' => <String, Object?>{},
+          'startAlertPreview' => {'playing': true, 'alarmVolume': 4},
+          'stopAlertPreview' || 'save' => null,
+          _ => throw MissingPluginException(call.method),
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.pumpWidget(const GeoAlarmApp());
+      await tester.pumpAndSettle();
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(FlutterMap)) + const Offset(80, 140),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Simular viaje'));
+      await tester.tap(find.text('Simular viaje'));
+      for (var step = 0; step < 31; step++) {
+        await tester.pump(const Duration(milliseconds: 650));
+      }
+      expect(
+        calls.where((call) => call.method == 'startAlertPreview'),
+        hasLength(1),
+      );
+      expect(calls.where((call) => call.method == 'save'), isEmpty);
+      await tester.tap(find.text('Detener alarma'));
+      await tester.pumpAndSettle();
+      final save = calls.singleWhere((call) => call.method == 'save');
+      expect(save.arguments['kind'], 'history');
+      expect(save.arguments['phase'], 'completed');
+      expect(
+        calls.where((call) => call.method == 'stopAlertPreview'),
+        hasLength(1),
+      );
+    },
+  );
 }

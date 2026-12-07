@@ -69,7 +69,7 @@ class TripStoreScheduleTest {
     }
 
     @Test
-    fun claimRechecksSettingsAndSurvivesReopenWithoutBlockingNextDay() {
+    fun claimSurvivesReopenAndCanBeRearmedTheSameDay() {
         open().use { store ->
             val id = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
             val alarm = store.scheduledAlarms().single()
@@ -88,8 +88,10 @@ class TripStoreScheduleTest {
         open().use { store ->
             assertNull(store.startScheduled(store.scheduledAlarms().single()))
             assertEquals(2, store.list("history").size)
-            date = date.plusDays(1)
-            assertNotNull(store.startScheduled(store.scheduledAlarms().single()))
+            val alarm = store.scheduledAlarms().single()
+            assertTrue(alarm.id in store.claimedAlarms())
+            store.rearmAlarm(alarm.id)
+            assertNotNull(store.startScheduled(alarm))
         }
     }
 
@@ -123,5 +125,17 @@ class TripStoreScheduleTest {
             assertEquals(true, store.settings()["arrivalNotification"])
             assertTrue(store.save("alarms", null, destination) > 7)
         }
+    }
+
+    @Test
+    fun exitRequiresStableDistanceAndTracksEachAlarmSeparately() {
+        val tracker = GeofenceExitTracker()
+        assertFalse(tracker.confirmed(1, 140.0, 100.0, 20f, 0))
+        assertFalse(tracker.confirmed(1, 160.0, 100.0, 20f, 1000))
+        assertFalse(tracker.confirmed(2, 160.0, 100.0, 20f, 3200))
+        assertFalse(tracker.confirmed(1, 142.0, 100.0, 20f, 3500))
+        assertFalse(tracker.confirmed(1, 160.0, 100.0, 20f, 4200))
+        assertTrue(tracker.confirmed(2, 162.0, 100.0, 20f, 6200))
+        assertTrue(tracker.confirmed(1, 162.0, 100.0, 20f, 7300))
     }
 }

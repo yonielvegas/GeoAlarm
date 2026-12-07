@@ -212,6 +212,14 @@ internal class TripStore(
         }
     }
 
+    fun claimedAlarms(): Set<Long> = readableDatabase.rawQuery(
+        "SELECT DISTINCT alarmId FROM alarm_claims", null
+    ).use { cursor -> buildSet { while (cursor.moveToNext()) add(cursor.getLong(0)) } }
+
+    fun rearmAlarm(id: Long) {
+        writableDatabase.delete("alarm_claims", "alarmId = ?", arrayOf(id.toString()))
+    }
+
     fun startScheduled(alarm: ScheduledAlarm): Long? {
         val db = writableDatabase
         db.beginTransaction()
@@ -227,6 +235,10 @@ internal class TripStore(
             ).use { it.moveToFirst() }
             if (tripOpen) return null
 
+            val alreadyInside = db.rawQuery(
+                "SELECT 1 FROM alarm_claims WHERE alarmId = ? LIMIT 1", arrayOf(alarm.id.toString())
+            ).use { it.moveToFirst() }
+            if (alreadyInside) return null
             val claim = ContentValues().apply {
                 put("alarmId", alarm.id)
                 put("localDate", date.toString())

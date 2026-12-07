@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.LocationManager
 import android.os.Build
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -21,13 +20,14 @@ class MainActivity : FlutterActivity() {
     private lateinit var store: TripStore
     private val searchWorker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
+    private var locationRequest: CurrentLocationRequest? = null
     private var permissionCallback: (() -> Unit)? = null
     private var eventListener: ((Map<String, Any?>) -> Unit)? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         store = TripStore(applicationContext)
-        if (TripSession.service == null && TripSession.pending == null) store.recoverInterrupted()
+        if (TripSession.service == null) store.recoverInterrupted()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "geoalarm/native").setMethodCallHandler(::handle)
         EventChannel(messenger, "geoalarm/trip").setStreamHandler(object : EventChannel.StreamHandler {
@@ -64,8 +64,10 @@ class MainActivity : FlutterActivity() {
 
     private fun monitoringStatus(): Map<String, Boolean> {
         val notifications = getSystemService(android.app.NotificationManager::class.java)
+        val gps = getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)
         return mapOf(
             "running" to TripSession.monitoring,
+            "ready" to (TripSession.monitoring && hasBackgroundLocation(this) && gps && notifications.areNotificationsEnabled()),
             "location" to hasPreciseLocation(),
             "gps" to getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER),
             "notifications" to notifications.areNotificationsEnabled(),
@@ -136,14 +138,15 @@ class MainActivity : FlutterActivity() {
                     result.success(store.settings())
                 }
                 "locate" -> withLocation(result) { locate(result) }
-                "start" -> {
-                    val target = destination(call)
-                    val id = call.argument<Number>("id")?.toLong()
-                    withLocation(result) { withNotifications(result) { start(target, id, result) } }
+                "startAlertPreview" -> {
+                    val prefs = store.settings()
+                    val sound = call.argument<Boolean>("sound") ?: (prefs["sound"] != false)
+                    val vibration = call.argument<Boolean>("vibration") ?: (prefs["vibration"] != false)
+                    result.success(AlertPlayback.start(this, "preview", sound, vibration))
                 }
-                "cancel" -> {
-                    TripSession.service?.cancel(call.argument<Number>("id")?.toLong())
-                    result.success(snapshot())
+                "stopAlertPreview" -> {
+                    AlertPlayback.stop("preview")
+                    result.success(null)
                 }
                 "acknowledge" -> {
                     val id = call.argument<Number>("id")?.toLong()
@@ -194,10 +197,10 @@ class MainActivity : FlutterActivity() {
             action()
         } else if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestOnce(result, arrayOf(Manifest.permission.POST_NOTIFICATIONS)) {
-                if (allowed()) action() else result.error("notification_permission", "Habilita las notificaciones para iniciar el viaje.", null)
+                if (allowed()) action() else result.error("notification_permission", "Habilita las notificaciones para supervisar las alarmas.", null)
             }
         } else {
-            result.error("notification_permission", "Habilita las notificaciones para iniciar el viaje.", null)
+            result.error("notification_permission", "Habilita las notificaciones para supervisar las alarmas.", null)
         }
     }
 
@@ -219,96 +222,30 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun start(target: Destination, alarmId: Long?, result: MethodChannel.Result) {
-        if (TripSession.pending != null || snapshot()["phase"] in setOf("active", "triggered")) {
-            result.error("trip_busy", "Primero termina el viaje actual.", null)
-            return
-        }
-        if (!getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-            result.error("gps_disabled", "Activa la ubicación del teléfono.", null)
-            return
-        }
-        try {
-            if (TripSession.service == null) store.recoverInterrupted()
-        } catch (error: RuntimeException) {
-            result.error("storage_error", "No se pudo guardar el viaje. Revisa el almacenamiento.", null)
-            return
-        }
-        val trip = try {
-            if (alarmId == null) {
-                val prefs = store.settings()
-                ManualTrip(target, prefs["sound"] != false, prefs["vibration"] != false)
-            } else {
-                val alarm = store.scheduledAlarms().firstOrNull { it.id == alarmId }
-                if (alarm == null) {
-                    result.error("alarm_inactive", "La alarma no está activa hoy.", null)
-                    return
-                }
-                ManualTrip(alarm.destination, alarm.sound, alarm.vibration)
-            }
-        } catch (error: RuntimeException) {
-            result.error("storage_error", "No se pudo leer la configuración de la alarma.", null)
-            return
-        }
-        TripSession.pending = trip
-        val reply: (String?) -> Unit = { error ->
-            if (error == null) result.success(snapshot()) else result.error("start_failed", error, null)
-        }
-        TripSession.startReply = reply
-        try {
-            startForegroundService(Intent(this, TripService::class.java))
-        } catch (error: RuntimeException) {
-            TripSession.pending = null
-            TripSession.startReply = null
-            result.error("start_failed", error.localizedMessage ?: "No se pudo iniciar el servicio.", null)
-            return
-        }
-        handler.postDelayed({
-            if (TripSession.startReply === reply) {
-                TripSession.pending = null
-                TripSession.startReply = null
-                result.error("start_timeout", "Android no confirmó el inicio.", null)
-            }
-        }, 8000)
-    }
-
     private fun locate(result: MethodChannel.Result) {
-        val manager = getSystemService(LocationManager::class.java)
-        if (!manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-            result.error("gps_disabled", "Activa la ubicación del teléfono.", null)
+        if (locationRequest != null) {
+            result.error("location_busy", "Ya se está buscando tu ubicación.", null)
             return
         }
-        val cancellation = CancellationSignal()
-        var done = false
-        val finish: (android.location.Location?) -> Unit = { location ->
-            if (!done) {
-                done = true
-                if (location != null && fresh(location)) {
-                    result.success(mapOf("latitude" to location.latitude, "longitude" to location.longitude, "validForMs" to (20000L - (android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1000000L).coerceIn(0, 20000)))
-                } else {
-                    result.error("gps_unavailable", "Aún no hay una ubicación GPS reciente.", null)
-                }
+        val manager = getSystemService(LocationManager::class.java)
+        val request = CurrentLocationRequest(manager, handler) { location, error ->
+            locationRequest = null
+            if (location == null) {
+                val message = if (error == "gps_disabled") "Activa la ubicación GPS del teléfono."
+                    else "No se obtuvo una ubicación reciente. Intenta en un lugar con mejor señal."
+                result.error(error ?: "gps_unavailable", message, null)
+            } else {
+                result.success(mapOf("latitude" to location.latitude, "longitude" to location.longitude,
+                    "validForMs" to (15_000L - (android.os.SystemClock.elapsedRealtimeNanos() -
+                        location.elapsedRealtimeNanos) / 1_000_000L).coerceIn(1, 15_000)))
             }
         }
-        if (Build.VERSION.SDK_INT >= 30) {
-            manager.getCurrentLocation(LocationManager.GPS_PROVIDER, cancellation, mainExecutor) { finish(it) }
-        } else {
-            val listener = object : android.location.LocationListener {
-                override fun onLocationChanged(location: android.location.Location) {
-                    manager.removeUpdates(this)
-                    finish(location)
-                }
-                override fun onProviderEnabled(provider: String) = Unit
-                override fun onProviderDisabled(provider: String) = Unit
-                override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
-            }
-            cancellation.setOnCancelListener { manager.removeUpdates(listener) }
-            manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0f, listener)
+        locationRequest = request
+        runCatching { request.start() }.onFailure {
+            request.close()
+            locationRequest = null
+            result.error("gps_unavailable", "Android no pudo iniciar la búsqueda de ubicación.", null)
         }
-        handler.postDelayed({
-            cancellation.cancel()
-            finish(null)
-        }, 15000)
     }
 
     private fun search(query: String, latitude: Double?, longitude: Double?, result: MethodChannel.Result) {
@@ -338,6 +275,8 @@ class MainActivity : FlutterActivity() {
         }
     }
     override fun onDestroy() {
+        locationRequest?.close()
+        AlertPlayback.stop("preview")
         if (TripSession.sink === eventListener) TripSession.sink = null
         searchWorker.shutdownNow()
         if (::store.isInitialized) store.close()
