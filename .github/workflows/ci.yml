@@ -1,0 +1,66 @@
+name: CI Flutter
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.2"
+
+      - name: Resolver dependencias
+        run: flutter pub get
+
+      - name: Comprobar formato
+        shell: bash
+        run: |
+          paths=(lib test)
+          if [[ -d integration_test ]]; then
+            paths+=(integration_test)
+          fi
+          dart format --output=none --set-exit-if-changed "${paths[@]}"
+
+      - name: Analizar código
+        run: flutter analyze --no-pub
+
+      - name: Ejecutar pruebas unitarias y de widgets
+        run: flutter test --no-pub --coverage
+
+      - name: Guardar informe de cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+
+      - name: Configurar JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Compilar APK
+        run: flutter build apk --release
+
+      - name: Publicar APK del incremento
+        uses: actions/upload-artifact@v4
+        with:
+          name: geoalarm-android
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
