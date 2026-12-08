@@ -38,6 +38,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   bool _centerAtLocationZoom = false;
   bool _locating = false;
   String? _previewStatus;
+  StreamSubscription<Fields>? _simulationAudio;
   final _scroll = ScrollController();
   final _query = TextEditingController();
   StreamSubscription<Fields>? _events;
@@ -133,6 +134,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     if (snapshot['phase'] == 'active' || snapshot['phase'] == 'triggered') {
       _timer?.cancel();
       _simulationFinished = true;
+      unawaited(_simulationAudio?.cancel());
     }
     setState(() {
       _trip = snapshot;
@@ -632,7 +634,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final notes = <String>[
       if (status['soundEnabled'] == true && status['alarmVolume'] == 0)
         'El volumen de alarmas de Android está en cero.',
-      if (status['soundEnabled'] == true && status['playing'] != true)
+      ?alertAudioMessage(status),
+      if (status['soundEnabled'] == true &&
+          status['audioState'] == null &&
+          status['playing'] != true)
         'Android no pudo iniciar el tono.',
       if (status['vibrationEnabled'] == true &&
           status['vibrationRequested'] != true)
@@ -645,14 +650,29 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   Future<void> _startSimulationPreview(Fields draft) async {
+    final simulation = _simulation;
+    await _simulationAudio?.cancel();
+    if (!mounted || !_simulating || !identical(_simulation, simulation)) return;
     try {
       final status = await Native.send('startAlertPreview', {
         if (draft['sound'] is bool) 'sound': draft['sound'],
         if (draft['vibration'] is bool) 'vibration': draft['vibration'],
         'toneUri': draft['toneUri'],
       });
-      if (mounted && _simulating) {
+      if (mounted && _simulating && identical(_simulation, simulation)) {
         setState(() => _previewStatus = _alertStatus(status));
+        _simulationAudio = Native.alertStates('preview', status).listen(
+          (update) {
+            if (mounted && _simulating && identical(_simulation, simulation)) {
+              setState(() => _previewStatus = _alertStatus(update));
+            }
+          },
+          onError: (Object error) {
+            if (mounted && _simulating && identical(_simulation, simulation)) {
+              setState(() => _previewStatus = _message(error));
+            }
+          },
+        );
       }
     } catch (error) {
       if (mounted && _simulating) {
@@ -662,11 +682,14 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   Future<void> _testAlarm() async {
-    String? status;
+    Object? initial;
+    var started = false;
     await _run(() async {
-      status = _alertStatus(await Native.send('startAlertPreview'));
+      initial = await Native.send('startAlertPreview');
+      started = true;
     });
-    if (status == null) return;
+    if (!started) return;
+    final updates = Native.alertStates('preview', initial);
     try {
       if (!mounted) return;
       await showDialog<void>(
@@ -674,10 +697,18 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         barrierDismissible: false,
         builder: (context) => AlertDialog(
           title: const Text('Prueba de alarma'),
-          content: Text(
-            status!.isEmpty
-                ? 'Comprueba el sonido y la vibración en este teléfono.'
-                : status!,
+          content: StreamBuilder<Fields>(
+            stream: updates,
+            builder: (context, snapshot) {
+              final status = _alertStatus(snapshot.data ?? initial);
+              return Text(
+                snapshot.hasError
+                    ? 'No se pudo consultar el estado del audio.'
+                    : status.isEmpty
+                    ? 'Comprueba el sonido y la vibración en este teléfono.'
+                    : status,
+              );
+            },
           ),
           actions: [
             FilledButton(
@@ -711,6 +742,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       }
       _simulationFinished = true;
     });
+    unawaited(_simulationAudio?.cancel());
     if (arrived) {
       await _run(() async {
         await Native.send('stopAlertPreview');
@@ -728,6 +760,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     WidgetsBinding.instance.removeObserver(this);
     _events?.cancel();
     _stopMapLocations();
+    unawaited(_simulationAudio?.cancel());
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
         Native.send(
@@ -763,6 +796,12 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       _ => 'Buscando señal GPS',
     };
     final name = simulation?.alarm.name ?? _trip?['name'] ?? 'Destino';
+    final realAudio = _trip?['alertAudio'];
+    final audioNote = simulation != null
+        ? _previewStatus
+        : arrived && realAudio is Map
+        ? alertAudioMessage(realAudio)
+        : null;
     return _glass(
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -795,8 +834,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               onPressed: _busy ? null : _finishSimulation,
               child: const Text('Detener simulación'),
             ),
-          if (simulation != null && (_previewStatus?.isNotEmpty ?? false))
-            Text(_previewStatus!),
+          if (audioNote != null && audioNote.isNotEmpty) Text(audioNote),
         ],
       ),
     );

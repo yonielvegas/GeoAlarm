@@ -33,6 +33,7 @@ Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio i
 - El análisis focalizado de los archivos Dart modificados terminó sin hallazgos. 'flutter build apk --debug --no-pub' generó el APK de depuración y comprobó la compilación del canal Android.
 - Validación en teléfono pendiente. Recorrer un tramo con Inicio visible, primero sin monitoreo activo y luego con una alarma programada activa. Verificar movimiento del marcador, círculo, cámara y destino. Repetir con GPS desactivado y al volver a Inicio desde otra pantalla. No se utilizó el emulador compartido.
 
+
 ## 2026-12-08 · GeoAlarm 0.3.0, rol Persistencia
 
 - [AI:Persistence] Codex implementó el issue #6 en `fix/6-alarm-persistence`. El commit `71adc8d` modifica el formulario Flutter, el bridge, `TripStore` y `TripService`. El guardado devuelve la fila SQLite confirmada, conserva el borrador si falla y edita por el mismo ID. SQLite sigue en v2. [Issue #6](https://github.com/yonielvegas/GeoAlarm/issues/6) · [Issue general #1](https://github.com/yonielvegas/GeoAlarm/issues/1) · [PR #15](https://github.com/yonielvegas/GeoAlarm/pull/15)
@@ -68,3 +69,8 @@ Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio i
 - El canal del mapa filtra por proveedor de origen GPS. Un traspaso síncrono en el hilo principal cancela la solicitud GPS activa antes de registrarla en el otro componente. El sondeo se conserva para actualizar disponibilidad y permisos.
 - Gradle compiló la app y las pruebas Kotlin con ':app:compileDebugAndroidTestKotlin --offline'. JUnit ejecutó en la JVM las cinco regresiones de 'MapGpsHandoffTest' que cubren origen, orden de registro y cancelación y manejo de fallos. Flutter 3.50.2 pasó las seis pruebas de 'test/widget_test.dart'.
 - Queda pendiente comprobar el traspaso con GPS real en Android. No se usó el emulador compartido.
+
+- Integración local con #6 (`71adc8d`). El formulario guarda ambos campos mediante el contrato de confirmación de SQLite.
+- Flutter 3.50.2: 22 pruebas focalizadas de widget y geocerca aprobadas. `flutter analyze --no-pub` sin hallazgos. Gradle compiló los APK de depuración de la app y de instrumentación con las herramientas instaladas.
+- Las pruebas Android cubren el fallback ante una URI inaccesible y la persistencia independiente de dos tonos tras migrar desde SQLite v2. Su ejecución requiere un dispositivo Android. Queda pendiente validar la llegada con la pantalla apagada y música en un teléfono físico.
+- Revisión de audio. La vibración empieza antes de solicitar foco o abrir el tono. La apertura se ejecuta fuera del hilo principal y `MediaPlayer.prepareAsync` completa la carga. El tiempo límite es de tres segundos por fuente y quince segundos para el foco diferido. Detener invalida el intento, cancela la apertura y libera el foco. Se agregaron controles de foco diferido y denegado en Flutter y casos Android de cancelación y fallback.

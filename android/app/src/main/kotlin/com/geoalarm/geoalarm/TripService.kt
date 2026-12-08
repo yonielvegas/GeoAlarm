@@ -352,8 +352,21 @@ class TripService : Service(), LocationListener {
             MonitoringLog.record(this, "arrival_notification_error")
             android.util.Log.e(TAG, "No se pudo publicar la llegada", it)
         }
-        val playback = AlertPlayback.start(this, "arrival:$id", sound, vibrate, toneUri)
-        MonitoringLog.record(this, "alert sound=$sound playing=${playback["playing"]} vibration=$vibrate requested=${playback["vibrationRequested"]} volume=${playback["alarmVolume"]}")
+        val token = "arrival:$id"
+        AlertPlayback.start(this, token, sound, vibrate, toneUri) {
+            if (phase == "triggered" && tripId == id) {
+                val audio = AlertPlayback.status(token)
+                MonitoringLog.record(this, "alert state=${audio?.get("audioState")} fallback=${audio?.get("fallback")} vibration=$vibrate volume=${audio?.get("alarmVolume")}")
+                TripSession.publish(TripSession.snapshot + ("alertAudio" to audio))
+                if (audio?.get("audioState") in setOf("focusDelayed", "focusDenied", "playing", "failed")) {
+                    runCatching {
+                        if (store.settings()["arrivalNotification"] != false) {
+                            notifications.notify(ARRIVAL_NOTICE, notification(true))
+                        }
+                    }.onFailure { android.util.Log.w(TAG, "No se pudo actualizar el estado del audio", it) }
+                }
+            }
+        }
     }
 
     override fun onProviderDisabled(provider: String) {
@@ -419,6 +432,7 @@ class TripService : Service(), LocationListener {
         TripSession.publish(mapOf(
             "phase" to phase, "gps" to status, "name" to target?.name, "id" to tripId, "alarmId" to alarmId,
             "monitoring" to TripSession.monitoring,
+            "alertAudio" to tripId?.takeIf { phase == "triggered" }?.let { AlertPlayback.status("arrival:$it") },
             "destination" to target?.let {
                 mapOf("latitude" to it.latitude, "longitude" to it.longitude, "radius" to it.radius)
             },
@@ -460,7 +474,16 @@ class TripService : Service(), LocationListener {
         val builder = Notification.Builder(this, if (arrival) ARRIVAL_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.geoalarm_status)
             .setContentTitle(if (arrival) "Destino cercano" else "Monitoreo GeoAlarm")
-            .setContentText(if (arrival) "Detén la alarma al llegar." else foregroundMessage())
+            .setContentText(when {
+                arrival -> when (tripId?.let { AlertPlayback.status("arrival:$it") }?.get("audioState")) {
+                    "focusDelayed" -> "Esperando que Android permita reproducir el tono."
+                    "focusDenied" -> "Android no concedió el foco de audio. Puedes detener la alarma aquí."
+                    "failed" -> "No se pudo reproducir el tono. Puedes detener la alarma aquí."
+                    else -> "Detén la alarma al llegar."
+                }
+                phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
+                else -> foregroundMessage()
+            })
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(if (arrival) Notification.CATEGORY_ALARM else Notification.CATEGORY_SERVICE)
