@@ -730,8 +730,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _stopMapLocations();
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
-        Native.send('stopAlertPreview')
-            .then<void>((_) {}, onError: (Object _) {}),
+        Native.send(
+          'stopAlertPreview',
+        ).then<void>((_) {}, onError: (Object _) {}),
       );
     }
     _timer?.cancel();
