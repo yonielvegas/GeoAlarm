@@ -169,14 +169,16 @@ class TripService : Service(), LocationListener {
             return
         }
         fix = null
-        if (Build.VERSION.SDK_INT >= 31) {
-            val request = LocationRequest.Builder(1_000L)
-                .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
-                .setMaxUpdateDelayMillis(0L)
-                .build()
-            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
-        } else {
-            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+        mapGpsHandoff.startWatcher {
+            if (Build.VERSION.SDK_INT >= 31) {
+                val request = LocationRequest.Builder(1_000L)
+                    .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                    .setMaxUpdateDelayMillis(0L)
+                    .build()
+                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
+            } else {
+                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+            }
         }
         listening = true
         TripSession.service = this
@@ -364,7 +366,7 @@ class TripService : Service(), LocationListener {
     private fun releaseGps() {
         keepMonitoringAwake(false)
         clock.removeCallbacks(heartbeat)
-        runCatching { locations.removeUpdates(this) }
+        runCatching { mapGpsHandoff.stopWatcher { locations.removeUpdates(this) } }
         listening = false
         fix = null
         TripSession.monitoring = false
