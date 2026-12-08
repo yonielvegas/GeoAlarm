@@ -35,6 +35,9 @@ Se conserva la solicitud de 1 s sin lotes. Radios de 100 m, cruces tangenciales 
 
 - Flutter 3.50.2. `flutter test --no-pub test/geofence_test.dart` pasó 15/15 en i7. En i8, `flutter test --no-pub test/geofence_test.dart test/widget_test.dart` pasó 21/21.
 - Regresiones Android añadidas para reapertura SQLite, llegada pendiente sin horarios, tres llegadas consecutivas con confirmación y deduplicación, suscripción única, fallo de registro y caducidad de la lectura.
-- La ejecución instrumentada queda coordinada para la candidata. El recorrido físico HONOR sigue pendiente.
+- `flutter build apk --debug --no-pub` completó en i7 después de la revisión #14 (23,9 s de Gradle) y en i8 tras integrar i7 (27,6 s de Gradle).
+- `gradlew.bat :app:assembleDebugAndroidTest --offline` compiló y empaquetó el APK de instrumentación en i8 en 19 s (47 tareas ejecutadas, 97 actualizadas).
+- JUnit 4.13.2 ejecutó en la JVM las tres pruebas puras de `MonitoringContinuityTest`: registró una sola suscripción ante solicitudes repetidas, conservó estado inactivo ante registro fallido y validó la caducidad de 20 s. Resultado: 3/3 en 0,021 s.
+- Las tres regresiones SQLite nuevas quedaron compiladas y pendientes de ejecución instrumentada en la candidata. La comprobación del proveedor, el recorrido físico HONOR y sus latencias siguen pendientes. No se usó ADB ni emulador.
 
 [Restricciones de inicio de servicios de Android](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
