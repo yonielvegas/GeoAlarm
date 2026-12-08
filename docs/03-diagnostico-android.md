@@ -19,7 +19,7 @@ El canal `geoalarm/native` expone `monitoringStatus` y `exportMonitoringLog`. La
 
 ## Monitoreo
 
-El servicio `location` conserva `START_STICKY` y `stopWithTask=false`. Una suscripción GPS se conserva al refrescar o confirmar una llegada. El WakeLock parcial se mantiene mientras hay suscripción y GPS habilitado, y se libera al desactivar el proveedor o terminar el monitoreo. La persistencia conserva los reclamos de entrada y rearma tras una salida confirmada. Las llegadas que coinciden quedan en cola mientras suena la alerta activa. Se revalida el estado de cada alarma al despachar.
+El servicio `location` conserva `START_STICKY` y `stopWithTask=false`. Una suscripción GPS se conserva al refrescar o confirmar una llegada. El WakeLock parcial se mantiene mientras hay suscripción y GPS habilitado, y se libera al desactivar el proveedor o terminar el monitoreo. La persistencia conserva los reclamos de entrada y rearma tras una salida confirmada. Las llegadas que coinciden quedan en cola mientras suena la alerta activa. Antes de despachar se revalidan el estado de la alarma, la frescura de la posición, su precisión y el radio. Una lectura suficientemente precisa fuera del radio retira la entrada. Una lectura ausente, caducada o insuficientemente precisa conserva la espera para reevaluarla con el próximo fix válido.
 
 Se conserva la solicitud de 1 s sin lotes. Radios de 100 m, cruces tangenciales y velocidad alta pueden reducir el tiempo dentro de la zona a pocos segundos. Antes de aplicar un intervalo adaptativo se necesitan medidas de consumo y latencia con GPS real, y una cota de incertidumbre que incluya precisión, velocidad y radio. Se mantiene GPS nativo para operar sin red ni Play Services. GeofencingClient podría aportar redundancia donde haya Play Services, con validación de latencia y deduplicación antes de activarlo. El audio conserva `USAGE_ALARM`, volumen de alarma y reproducción/vibración existentes. No solicita audio focus. La convivencia con música requiere verificación física.
 
@@ -41,3 +41,5 @@ Se conserva la solicitud de 1 s sin lotes. Radios de 100 m, cruces tangenciales 
 - Las tres regresiones SQLite nuevas quedaron compiladas y pendientes de ejecución instrumentada en la candidata. La comprobación del proveedor, el recorrido físico HONOR y sus latencias siguen pendientes. No se usó ADB ni emulador.
 
 [Restricciones de inicio de servicios de Android](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+
+Revisión P2 de #8. `MonitoringContinuityTest` pasó 5/5 en la JVM en 0,101 s, con dos casos nuevos de salida durante una alerta activa y espera por GPS o precisión insuficiente. `gradlew.bat :app:assembleDebugAndroidTest --offline --console=plain` completó en 11 s según Gradle (12,26 s de reloj). Android físico sigue pendiente.

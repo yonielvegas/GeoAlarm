@@ -303,8 +303,14 @@ class TripService : Service(), LocationListener {
 
     private fun dispatchQueued() {
         if (phase != "idle" || pendingClose != null) return
-        while (queued.isNotEmpty()) {
-            val alarm = queued.entries.first().value
+        if (queued.isEmpty() || !listening || !hasPreciseLocation(this) ||
+            !locations.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        ) return
+        val current = fix?.takeIf(::fresh)
+        while (true) {
+            val alarm = nextQueuedAlarm(queued, current?.accuracy) { candidate ->
+                distanceMeters(checkNotNull(current), candidate.destination)
+            } ?: return
             val id = store.startScheduled(alarm)
             queued.remove(alarm.id)
             if (id == null) continue
