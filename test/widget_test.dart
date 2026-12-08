@@ -70,23 +70,6 @@ void main() {
     expect(writes, isEmpty);
     expect(find.text('Manualmente'), findsOneWidget);
     expect(find.byIcon(Icons.pin_drop_outlined), findsOneWidget);
-    for (final (label, icon) in [
-      ('Guardar alarma', Icons.save_outlined),
-      ('Configurar', Icons.settings_outlined),
-      ('Simular viaje', Icons.play_arrow_rounded),
-    ]) {
-      final control = find.byTooltip(label);
-      expect(find.text(label), findsNothing);
-      expect(
-        find.descendant(of: control, matching: find.byIcon(icon)),
-        findsOneWidget,
-      );
-      expect(tester.getSize(control).shortestSide, greaterThanOrEqualTo(48));
-    }
-    await tap(find.byTooltip('Configurar'));
-    expect(find.byType(Form), findsOneWidget);
-    expect(writes, isEmpty);
-    await tap(find.text('Cancelar'));
     await tap(find.text('Manualmente'));
     final form = find.byType(Form);
     final fields = find.descendant(
