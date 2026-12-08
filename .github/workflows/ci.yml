@@ -2,9 +2,9 @@ name: CI Flutter
 
 on:
   push:
-    branches: [main]
+    branches: [main, test/geoalarm-0.3.0]
   pull_request:
-    branches: [main]
+    branches: [main, feature/geoalarm-android, 'fix/**', 'feat/**', 'style/**']
   workflow_dispatch:
 
 permissions:
