@@ -27,6 +27,14 @@ void main() {
         case 'snapshot':
         case 'monitoringStatus':
           return <String, Object?>{};
+        case 'search':
+          return [
+            {
+              'name': 'Sugerencia de prueba',
+              'latitude': 8.9,
+              'longitude': -79.8,
+            },
+          ];
         case 'save':
           final fields = Map<String, Object?>.from(call.arguments as Map);
           writes.add(fields);
@@ -51,18 +59,21 @@ void main() {
 
     await tester.pumpWidget(const GeoAlarmApp());
     await tester.pumpAndSettle();
-    await tester.tapAt(
-      tester.getTopLeft(find.byType(FlutterMap)) + const Offset(80, 140),
-    );
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Destino');
+    await tap(find.byTooltip('Buscar destino'));
+    expect(find.text('Sugerencia de prueba'), findsOneWidget);
     expect(writes, isEmpty);
-    await tap(find.text('Guardar alarma'));
+
+    await tap(find.text('Ingresar coordenadas'));
     final form = find.byType(Form);
-    final name = find
-        .descendant(of: form, matching: find.byType(TextFormField))
-        .first;
+    final fields = find.descendant(
+      of: form,
+      matching: find.byType(TextFormField),
+    );
+    final name = fields.first;
     await tester.enterText(name, 'Alarma de prueba');
+    await tester.enterText(fields.at(2), '8.75');
+    await tester.enterText(fields.at(3), '-79.91');
     final submit = find.descendant(
       of: form,
       matching: find.text('Guardar alarma'),
@@ -77,6 +88,10 @@ void main() {
     expect(form, findsNothing);
     expect(writes[1], writes[0]);
     expect(alarm!['id'], 41);
+    expect(find.text('Sugerencia de prueba'), findsNothing);
+    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
+    expect(map.mapController!.camera.center.latitude, closeTo(8.75, .0001));
+    expect(map.mapController!.camera.center.longitude, closeTo(-79.91, .0001));
 
     await tap(find.text('Alarmas'));
     expect(find.text('Alarma de prueba'), findsOneWidget);

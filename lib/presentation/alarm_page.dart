@@ -450,12 +450,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final saved = Map<String, Object?>.from(result);
     final monitorSyncFailed = saved.remove('monitorSyncFailed') == true;
     if (!mounted) return;
+    if (select && alarm.containsKey('name')) _select(saved, center: !_showTrip);
     setState(() {
       _error = null;
       if (_draft case final draft?
           when !alarm.containsKey('name') && draft['id'] == saved['id']) {
         _draft = {...draft, 'favorite': saved['favorite']};
-      } else if (select || _draft?['id'] == saved['id']) {
+      } else if (!select && _draft?['id'] == saved['id']) {
         _draft = saved;
       }
       if (!select) _highlightedAlarm = saved['id'];
