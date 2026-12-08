@@ -128,14 +128,12 @@ void main() {
 
   testWidgets('Un tono inaccesible reproduce GeoAlarm sin vibrar', (_) async {
     try {
-      final result = await channel.invokeMapMethod<String, Object?>(
-        'startAlertPreview',
-        {
-          'sound': true,
-          'vibration': false,
-          'toneUri': 'content://com.geoalarm.missing/no-audio',
-        },
-      );
+      final result = await channel
+          .invokeMapMethod<String, Object?>('startAlertPreview', {
+            'sound': true,
+            'vibration': false,
+            'toneUri': 'content://com.geoalarm.missing/no-audio',
+          });
       expect(result?['fallback'], isTrue);
       expect(result?['playing'], isTrue);
       expect(result?['vibrationRequested'], isFalse);
