@@ -22,6 +22,56 @@ class TripStoreScheduleTest {
     }
 
     @Test
+    fun fiveConfirmedAlarmsSurviveReopenAndMonitorRejectsAnOutdatedEdit() {
+        val expected = open().use { writer ->
+            val rows = (0..4).map { index ->
+                writer.saveAlarm(null, destination.copy(name = "Parada $index", radius = 300.0 + index * 100), mapOf(
+                    "days" to (1 shl index), "sound" to (index % 2 == 0), "vibration" to (index % 2 != 0),
+                ))
+            }
+            val id = rows.first().getValue("id") as Long
+            writer.setAlarmState(id, "enable")
+            open().use { monitor ->
+                val queued = monitor.scheduledAlarms().single()
+                val edited = writer.saveAlarm(id, destination.copy(name = "Parada editada", radius = 900.0),
+                    mapOf("days" to 65, "sound" to false))
+                assertEquals(id, edited["id"])
+                assertEquals(true, edited["enabled"])
+                assertEquals(65, edited["days"])
+                assertNull(monitor.startScheduled(queued))
+                val current = monitor.scheduledAlarms().single()
+                assertEquals(id, current.id)
+                assertEquals("Parada editada", current.destination.name)
+                assertEquals(900.0, current.destination.radius, 0.0)
+                assertFalse(current.sound)
+                assertNotNull(monitor.startScheduled(current))
+                assertEquals(edited["name"], writer.list("history").single()["name"])
+                rows.drop(1) + edited
+            }
+        }
+        open().use { store ->
+            val persisted = store.list("alarms")
+            assertEquals(5, persisted.size)
+            assertEquals(expected.toSet(), persisted.toSet())
+        }
+    }
+
+    @Test
+    fun missingIdAndInvalidConfigurationDoNotCreateOrAlterAlarms() {
+        open().use { store ->
+            val saved = store.saveAlarm(null, destination, emptyMap<String, Any>())
+            val id = saved.getValue("id") as Long
+            val missing = runCatching { store.saveAlarm(id + 1, destination, emptyMap<String, Any>()) }
+            assertTrue(missing.isFailure)
+            val invalid = runCatching {
+                store.saveAlarm(id, destination.copy(name = "Cambio"), mapOf("days" to 128))
+            }
+            assertTrue(invalid.isFailure)
+            assertEquals(listOf(saved), store.list("alarms"))
+        }
+    }
+
+    @Test
     fun partialUpdatesAndPauseModesPersistAcrossReopen() {
         val id = open().use { store ->
             val alarmId = store.save("alarms", null, destination, changes = mapOf(

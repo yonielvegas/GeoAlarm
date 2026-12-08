@@ -158,6 +158,8 @@ class TripService : Service(), LocationListener {
             } else stopMonitoring()
             return
         }
+        val eligible = store.scheduledAlarms().associateBy { it.id }
+        pruneQueue(eligible)
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startGps()
         else if (phase != "triggered") stopMonitoring("permission")
     }
@@ -190,8 +192,7 @@ class TripService : Service(), LocationListener {
         fix = location
         try {
             val eligible = store.scheduledAlarms().associateBy { it.id }
-            queued.entries.removeAll { (id, alarm) -> eligible[id] != alarm }
-            exitTracker.keep(eligible.keys)
+            pruneQueue(eligible)
             for (alarm in eligible.values) {
                 val radius = alarm.destination.radius
                 val distance = distanceMeters(location, alarm.destination)
@@ -211,6 +212,11 @@ class TripService : Service(), LocationListener {
             android.util.Log.e(TAG, "No se pudo evaluar la llegada", error)
             emit("storage_error")
         }
+    }
+
+    private fun pruneQueue(eligible: Map<Long, ScheduledAlarm>) {
+        queued.entries.removeAll { (id, alarm) -> eligible[id] != alarm }
+        exitTracker.keep(eligible.keys)
     }
 
     private fun dispatchQueued() {
