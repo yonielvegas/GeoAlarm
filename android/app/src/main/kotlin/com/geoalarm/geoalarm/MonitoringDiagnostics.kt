@@ -35,6 +35,23 @@ internal data class GpsReading(val elapsedMs: Long, val accuracyM: Float) {
     fun isRecent(now: Long = SystemClock.elapsedRealtime()): Boolean = ageMs(now) in 0..20_000
 }
 
+internal fun nextQueuedAlarm(
+    queued: MutableMap<Long, ScheduledAlarm>,
+    accuracyM: Float?,
+    distanceM: (ScheduledAlarm) -> Double,
+): ScheduledAlarm? {
+    if (accuracyM == null) return null
+    val candidates = queued.values.iterator()
+    while (candidates.hasNext()) {
+        val alarm = candidates.next()
+        val radius = alarm.destination.radius
+        if (accuracyM > radius / 2) continue
+        if (distanceM(alarm) <= radius) return alarm
+        candidates.remove()
+    }
+    return null
+}
+
 internal class GpsSubscription {
     var active = false
         private set
