@@ -20,3 +20,7 @@ La barra inferior contiene Inicio, Alarmas, Historial y Ajustes. El rediseño us
 ## Búsqueda
 
 Android Geocoder busca por nombre con idioma es-PA, límites geográficos de Panamá y expansión de la consulta con el país. Una posición reciente en Panamá sesga la primera consulta y ordena los candidatos locales por distancia. El filtro de coordenadas y país excluye homónimos de España. El usuario confirma un resultado sugerido o elige un punto del mapa o coordenadas. La disponibilidad de un comercio concreto depende del proveedor. [Android Geocoder](https://developer.android.com/reference/android/location/Geocoder)
+
+## Persistencia 0.2.2
+
+TripService solicita GPS de alta precisión sin acumular posiciones en Android 12 o posterior. Mantiene un bloqueo parcial de CPU mientras vigila con el proveedor GPS habilitado. Se libera al desactivar GPS, terminar la supervisión o destruir el servicio. Puede aumentar el consumo durante la vigilancia. Un fallo al publicar estado a Flutter desconecta ese oyente y la supervisión nativa continúa. Se conservan el servicio foreground con notificación, START_STICKY, stopWithTask=false, el calendario SQLite y la recuperación por BOOT_COMPLETED cuando Android concede ubicación en segundo plano. Las políticas de Android y del fabricante pueden limitar el seguimiento. [Restricciones Android](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)

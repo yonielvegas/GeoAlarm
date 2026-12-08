@@ -23,3 +23,11 @@ SHA-256 del APK local: `1ae9a259df86b46175ed17c36d105db8e455248c9ba86ce461342117
 - Pendiente físico. Audio audible y vibración perceptible para prueba, simulación y alerta real, GPS en mapa, reentrada de varios destinos, pantalla apagada, sin red, retirada de recientes y reinicio con permiso de fondo. El resultado de MediaPlayer no mide el sonido físico. Forzar detención requiere reabrir.
 
 [Informe Android 0.2.1](android-api36-0.2.1.xml)
+
+## GeoAlarm 0.2.2
+
+- Motor Flutter. 15 pruebas aprobadas.
+- Regresión Android. 5 casos instrumentados aprobados sobre desconexión de Flutter, calendario, pausas y persistencia.
+- Prueba de servicio. Se instaló y abrió el APK final en Android 16. System UI dejó de responder y ADB perdió el emulador antes de completar el recorrido. El reintento también perdió ADB. Pantalla apagada, retirada de recientes y reinicio permanecen sin comprobación en 0.2.2.
+- APK release 0.2.2, código 4, con paquete y certificado de la entrega anterior. SHA-256 01cbaf92bfef331a9b9827da597c6dfa765c8f3b2c871b733527a75964c19cce.
+- Pendiente físico. Llegada programada al minimizar, retirar de recientes, apagar pantalla y reiniciar con ubicación en segundo plano. El director ya confirmó el sonido y la vibración de la simulación.

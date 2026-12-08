@@ -19,3 +19,7 @@ El director indicó que por el momento no puede conectar un teléfono y solicit�
 ## Revisión física posterior a 0.2.0
 
 El director confirmó que el diseño era aceptable. En su teléfono, la simulación mostró la llegada sin sonido ni vibración perceptibles. Informó que «Mi ubicación» no mostraba ni centraba el mapa y que el permiso de ubicación en segundo plano aparecía deshabilitado. Solicitó convertir el monitoreo programado en el flujo normal y mantener abiertos los PR y los issues que requieren validación física.
+
+## Validación física posterior a 0.2.1
+
+El director confirmó que la simulación ya reproduce sonido y vibración correctamente en su teléfono. Solicitó conservarla y centrar la última revisión en la supervisión programada con pantalla apagada, sin la actividad visible y tras reiniciar.
