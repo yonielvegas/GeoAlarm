@@ -1456,11 +1456,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     leading: Icon(Icons.storage_outlined),
                     title: Text('No se pudo guardar el estado del viaje.'),
                   ),
-                AlarmToneField(
-              value: _tone,
-              onChanged: (value) => setState(() => _tone = value),
-            ),
-            if (_error case final error?)
+                if (_error case final error?)
                   ListTile(
                     title: Text(error),
                     leading: const Icon(Icons.error_outline),
