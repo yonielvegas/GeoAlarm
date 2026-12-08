@@ -37,7 +37,8 @@ internal object BootRecovery {
         preferences(context).edit().putString("status", status).apply()
     }
 
-    fun failure(error: RuntimeException): String = when {
+    fun failure(error: RuntimeException, gpsEnabled: Boolean = true): String = when {
+        error is SecurityException && !gpsEnabled -> "gps_disabled"
         error is SecurityException -> "security_rejected"
         Build.VERSION.SDK_INT >= 31 && error is android.app.ForegroundServiceStartNotAllowedException -> "start_rejected"
         else -> "start_error"
@@ -86,7 +87,7 @@ class AlarmBootReceiver : BroadcastReceiver() {
         }
         BootRecovery.record(context, "boot_received")
         val configured = try {
-            TripStore(context).use { it.hasScheduledAlarms() }
+            TripStore(context).use { it.hasScheduledAlarms() || it.hasPendingArrival() }
         } catch (error: RuntimeException) {
             BootRecovery.block(context, "storage_error")
             return
@@ -104,7 +105,6 @@ class AlarmBootReceiver : BroadcastReceiver() {
         val blocker = when {
             !precise -> "precise_required"
             !background -> "background_required"
-            !gps -> "gps_disabled"
             else -> null
         }
         if (blocker != null) {
@@ -116,7 +116,7 @@ class AlarmBootReceiver : BroadcastReceiver() {
         try {
             context.startForegroundService(Intent(context, TripService::class.java).setAction(RESTORE_ALARMS))
         } catch (error: RuntimeException) {
-            BootRecovery.block(context, BootRecovery.failure(error))
+            BootRecovery.block(context, BootRecovery.failure(error, gpsEnabled = gps))
         }
     }
 }

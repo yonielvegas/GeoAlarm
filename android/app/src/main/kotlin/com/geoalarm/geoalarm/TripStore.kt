@@ -201,6 +201,10 @@ internal class TripStore(
         "SELECT 1 FROM alarms WHERE enabled = 1 AND days <> 0 LIMIT 1", null,
     ).use { it.moveToFirst() }
 
+    fun hasPendingArrival(): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM history WHERE phase = 'triggered' AND simulated = 0 LIMIT 1", null,
+    ).use { it.moveToFirst() }
+
     fun scheduledAlarms(): List<ScheduledAlarm> {
         val date = today()
         return readableDatabase.query("alarms", null, "enabled = 1", null, null, null, "id").use { cursor ->
