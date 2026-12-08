@@ -9,3 +9,17 @@
 
 ## Plantilla para siguientes iteraciones
 Fecha | agente/rol | instrucción | archivos modificados | comando y resultado real | revisión humana | commit
+
+## #7 · Recuperación nativa tras reinicio
+
+Android recibe `BOOT_COMPLETED` después del primer desbloqueo y restaura la vigilancia desde SQLite. Mantiene preparado el servicio para alarmas habilitadas de días futuros y vuelve a evaluar día local, pausas y estado antes de cada alerta. Conserva los reclamos de entrada para evitar repetir una llegada persistida. Una llegada pendiente se puede confirmar sin volver a reproducir su sonido.
+
+### Contrato con #8 y orquestación
+
+`BootRecovery.status(Context)` guarda el último resultado de arranque nativo. `start_requested`, `foreground_started` y `gps_subscribed` indican pasos distintos. `gps_fix` confirma la primera posición válida de esa restauración. `no_schedules`, `precise_required`, `background_required`, `gps_disabled`, `start_rejected`, `security_rejected`, `storage_error` y `start_error` identifican el resultado o bloqueo. La frescura actual se evalúa por separado con reloj monotónico. Los eventos no incluyen coordenadas.
+
+API 26–28 requiere ubicación precisa. Desde API 29 se requiere además ubicación en segundo plano para recuperar acceso a GPS al arrancar sin actividad visible. Desde API 31 hay restricciones de inicio de servicios con excepciones para eventos como `BOOT_COMPLETED`. API 34 exige el tipo `location`, sus permisos y sus prerrequisitos de ejecución. MagicOS puede impedir la entrega del arranque o interrumpir el proceso. Tras detención forzada, abrir GeoAlarm manualmente. [Restricciones de Android](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+
+Prueba automatizada añadida en `TripStoreScheduleTest` para reabrir SQLite y comprobar recuperación, día, pausa y deshabilitación. Prueba física pendiente en HONOR Magic5 Lite. Configurar ubicación precisa y permanente, notificaciones, alarmas elegibles y controles de pausa, reiniciar, desbloquear, abrir únicamente el reproductor y cruzar una geocerca. Verificar sonido, vibración y secuencia `GeoAlarmRecovery`, repetir con permisos faltantes y registrar versión Android/MagicOS.
+
+Verificación local #7: `flutter test --no-pub test/geofence_test.dart` pasó 15/15 con Flutter 3.50.2. La prueba SQLite requiere instrumentación Android.

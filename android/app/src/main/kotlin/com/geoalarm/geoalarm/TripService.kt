@@ -68,6 +68,8 @@ class TripService : Service(), LocationListener {
     private var phase = "idle"
     private var fix: Location? = null
     private var listening = false
+    private var awaitingBootFix = false
+    private var claimsLoaded = false
     private var monitoringWakeLock: PowerManager.WakeLock? = null
     private val exitTracker = GeofenceExitTracker()
     private val queued = linkedMapOf<Long, ScheduledAlarm>()
@@ -102,7 +104,6 @@ class TripService : Service(), LocationListener {
         locations = getSystemService(LocationManager::class.java)
         notifications = getSystemService(NotificationManager::class.java)
         store = TripStore(this)
-        claimed = store.claimedAlarms().toMutableSet()
         notifications.createNotificationChannels(listOf(
             NotificationChannel(CHANNEL, "Monitoreo GeoAlarm", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(ARRIVAL_CHANNEL, "Llegadas GeoAlarm", NotificationManager.IMPORTANCE_HIGH)
@@ -118,6 +119,15 @@ class TripService : Service(), LocationListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         try {
+            if (action == RESTORE_ALARMS) {
+                awaitingBootFix = true
+                startForeground(NOTICE, notification(false))
+                BootRecovery.record(this, "foreground_started")
+            }
+            if (!claimsLoaded) {
+                claimed = store.claimedAlarms().toMutableSet()
+                claimsLoaded = true
+            }
             reconcileClose()
             if (phase == "idle" && !listening) restoreOpenArrival()
             when {
@@ -126,11 +136,17 @@ class TripService : Service(), LocationListener {
                     notificationTransition(action, phase, tripId, requested)?.let { closeTrip(it) }
                     if (phase == "idle" && !listening) refreshWatcher()
                 }
-                action == WATCH_ALARMS || intent == null -> refreshWatcher()
+                action == WATCH_ALARMS || action == RESTORE_ALARMS || intent == null -> refreshWatcher()
                 phase == "idle" && !listening -> stopMonitoring()
             }
         } catch (error: RuntimeException) {
-            android.util.Log.e(TAG, "No se pudo iniciar el monitoreo", error)
+            if (awaitingBootFix) {
+                awaitingBootFix = false
+                val reason = if (error is android.database.sqlite.SQLiteException) "storage_error"
+                    else BootRecovery.failure(error)
+                BootRecovery.block(this, reason)
+            }
+            android.util.Log.e(TAG, "No se pudo iniciar el monitoreo: ${error.javaClass.simpleName}")
             if (phase == "idle") stopMonitoring("unavailable")
         }
         return if (listening || phase == "triggered") START_STICKY else START_NOT_STICKY
@@ -151,6 +167,8 @@ class TripService : Service(), LocationListener {
 
     private fun refreshWatcher() {
         if (!store.hasScheduledAlarms()) {
+            if (awaitingBootFix) BootRecovery.record(this, "no_schedules")
+            awaitingBootFix = false
             queued.clear()
             if (phase == "triggered") {
                 releaseGps()
@@ -159,7 +177,11 @@ class TripService : Service(), LocationListener {
             return
         }
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startGps()
-        else if (phase != "triggered") stopMonitoring("permission")
+        else {
+            if (awaitingBootFix) BootRecovery.block(this, "precise_required")
+            awaitingBootFix = false
+            if (phase != "triggered") stopMonitoring("permission")
+        }
     }
 
     private fun startGps() {
@@ -181,13 +203,23 @@ class TripService : Service(), LocationListener {
         listening = true
         TripSession.service = this
         TripSession.monitoring = true
+        if (awaitingBootFix) {
+            BootRecovery.record(this, "gps_subscribed")
+            android.util.Log.i(TAG, "Restauración: elegibles hoy=${store.scheduledAlarms().size}")
+        }
+        BootRecovery.clearNotice(this)
         heartbeat.run()
     }
 
     override fun onLocationChanged(location: Location) {
         if (!listening || !fresh(location)) return
         if (location.elapsedRealtimeNanos <= (fix?.elapsedRealtimeNanos ?: -1L)) return
+        val resumedGps = fix?.let(::fresh) != true
         fix = location
+        if (awaitingBootFix) {
+            awaitingBootFix = false
+            BootRecovery.record(this, "gps_fix")
+        }
         try {
             val eligible = store.scheduledAlarms().associateBy { it.id }
             queued.entries.removeAll { (id, alarm) -> eligible[id] != alarm }
@@ -206,6 +238,7 @@ class TripService : Service(), LocationListener {
                 }
             }
             dispatchQueued()
+            if (resumedGps) notifications.notify(NOTICE, notification(false))
             emit("available", location)
         } catch (error: RuntimeException) {
             android.util.Log.e(TAG, "No se pudo evaluar la llegada", error)
@@ -321,7 +354,8 @@ class TripService : Service(), LocationListener {
             .setContentText(when {
                 arrival -> "Detén la alarma al llegar."
                 phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
-                else -> "Alarmas programadas"
+                fix?.let(::fresh) == true -> "Alarmas programadas"
+                else -> "Esperando una ubicación GPS válida"
             })
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)

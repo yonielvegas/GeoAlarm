@@ -16,6 +16,28 @@ class TripStoreScheduleTest {
 
     private fun open() = TripStore(context, databaseName) { date }
 
+    @Test
+    fun bootKeepsFutureSchedulesAndRestoresOnlyEligibleAlarms() {
+        val eligibleId = open().use { store ->
+            val eligible = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            val paused = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            store.setAlarmState(paused, "today")
+            store.save("alarms", null, destination, changes = mapOf("enabled" to true, "days" to 2))
+            store.save("alarms", null, destination)
+            store.start(destination)
+            eligible
+        }
+
+        open().use { store ->
+            assertTrue(store.hasScheduledAlarms())
+            store.recoverInterrupted()
+            assertEquals("cancelled", store.list("history").single()["phase"])
+            assertEquals(listOf(eligibleId), store.scheduledAlarms().map { it.id })
+            date = date.plusDays(1)
+            assertEquals(3, store.scheduledAlarms().size)
+        }
+    }
+
     @After
     fun removeTestDatabase() {
         context.deleteDatabase(databaseName)
