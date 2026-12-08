@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/geofence.dart';
+import 'history.dart';
 import 'native.dart';
 
 class AlarmPage extends ConsumerStatefulWidget {
@@ -607,9 +608,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _events?.cancel();
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
-        Native.send(
-          'stopAlertPreview',
-        ).then<void>((_) {}, onError: (Object _) {}),
+        Native.send('stopAlertPreview')
+            .then<void>((_) {}, onError: (Object _) {}),
       );
     }
     _timer?.cancel();
@@ -1201,30 +1201,20 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     );
   }
 
-  List<Widget> _history() => _rows(
-    ref.watch(libraryProvider('history')),
-    'Todavía no hay viajes registrados.',
-    (row) => _glass(
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.history),
-        title: Text(_name(row)),
-        subtitle: Text(
-          [
-            switch (row['phase'] ?? row['state']) {
-              'completed' => 'Completado',
-              'cancelled' => 'Cancelado',
-              'triggered' => 'Llegada registrada',
-              'active' => 'Activo',
-              _ => 'Viaje registrado',
-            },
-            if (_flag(row, 'simulated')) 'Simulación',
-          ].join(' · '),
+  List<Widget> _history() {
+    final history = ref.watch(libraryProvider('history'));
+    return history.when(
+      loading: () => [const Center(child: CircularProgressIndicator())],
+      error: (error, _) => [
+        Text(_message(error)),
+        TextButton(
+          onPressed: () => ref.invalidate(libraryProvider('history')),
+          child: const Text('Reintentar'),
         ),
-      ),
-    ),
-    kind: 'history',
-  );
+      ],
+      data: (rows) => [ArrivalHistory(rows: rows)],
+    );
+  }
 
   List<Widget> _settings() => ref
       .watch(settingsProvider)
