@@ -91,3 +91,21 @@ GitHub MCP devolvió el texto y los criterios de #6 a #13. Git confirmó main en
 | QA | Euler | Matriz de regresión y validación integrada |
 
 Cada instrucción incluyó el texto oficial de su issue, la ruta de su worktree, pruebas focalizadas, el prefijo de commit y el requisito de coordinar el emulador compartido. GitHub MCP registró el inicio en cada issue. Esta entrada registra delegaciones iniciadas. Los resultados se añadirán tras la ejecución.
+
+
+## 2026-12-08, fase de implementación y revisión de 0.3.0
+
+| Issue | Agente y alcance ejecutado | Evidencia de rama |
+|---|---|---|
+| #6 | Meitner · guardado transaccional y preservación del borrador | 71adc8d, 9a9582f · PR #15 · 22 pruebas Flutter y análisis limpio |
+| #7 | Pascal · restaurar servicio y llegadas pendientes desde SQLite | 81a628e, 15a5690 · PR #14 · 15 pruebas Flutter y APK debug |
+| #8 | Pascal · diagnosticar GPS, cierre de llegadas y continuidad | 69938b2 · PR #19 · 21 pruebas Flutter y 3 JVM |
+| #9 | Sagan · marcador y seguimiento mediante canal GPS reutilizado | 7efd856 · PR #16 · 6 pruebas focalizadas, análisis y APK debug |
+| #10 | Ohm · compactar interfaz a 320 dp con texto al 200 % | 5703cf9 · PR #21 · 22 pruebas Flutter y seis capturas headless |
+| #11 | Ohm · acciones accesibles y guardado confirmado en Inicio | 31b9cf9 · PR #20 · 22 pruebas Flutter |
+| #12 | Volta · tono por alarma, fallback y simulación sin historial | 0795edc · PR #18 · 22 pruebas Flutter, análisis y compilación Android |
+| #13 | Ohm · agrupar llegadas y combinar migraciones SQLite | 78668bf, 5e138cf · PR #17 · 22 pruebas de rama y compilación de instrumentación |
+
+Lovelace recibió los SHA de cada incremento para revisar los cambios por issue. Detectó el centrado tras guardar (#6), el arranque con GPS apagado y la llegada pendiente (#7), la revalidación de la cola (#8) y la preparación del audio fuera del hilo principal (#12). Se devolvieron los hallazgos a los implementadores. Euler preparó el protocolo de regresión y el emulador compartido. Hegel actualizó el protocolo HONOR y las especificaciones en cb43d73, PR #5.
+
+Codex orquestó con Git, GitHub MCP, Flutter, Dart, Gradle y ADB. La candidata test/geoalarm-0.3.0 integra los ocho PR sin alterar main. Una candidata preliminar con #6, #7 y #9 pasó 22/22 pruebas Flutter. En la primera candidata completa, el análisis detectó tres imports de Material en historial y pruebas, enviados al agente UX para corregirlos en sus ramas. Las revisiones, publicaciones y pruebas físicas se registran de forma independiente. No se midió ahorro de tiempo ni se recibió aprobación humana de 0.3.0.
