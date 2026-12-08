@@ -87,7 +87,7 @@ void main() {
     expect(find.byType(Form), findsOneWidget);
     expect(writes, isEmpty);
     await tap(find.text('Cancelar'));
-    await tap(find.byTooltip('Guardar alarma'));
+    await tap(find.text('Manualmente'));
     final form = find.byType(Form);
     final fields = find.descendant(
       of: form,
@@ -115,6 +115,26 @@ void main() {
     final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
     expect(map.mapController!.camera.center.latitude, closeTo(8.75, .0001));
     expect(map.mapController!.camera.center.longitude, closeTo(-79.91, .0001));
+
+    for (final (label, icon) in [
+      ('Guardar alarma', Icons.save_outlined),
+      ('Configurar', Icons.settings_outlined),
+      ('Simular viaje', Icons.play_arrow_rounded),
+    ]) {
+      final control = find.byTooltip(label);
+      expect(find.text(label), findsNothing);
+      expect(
+        find.descendant(of: control, matching: find.byIcon(icon)),
+        findsOneWidget,
+      );
+      expect(tester.getSize(control).shortestSide, greaterThanOrEqualTo(48));
+      if (label != 'Simular viaje') {
+        await tap(control);
+        expect(form, findsOneWidget);
+        expect(writes, hasLength(2));
+        await tap(find.text('Cancelar'));
+      }
+    }
 
     await tap(find.text('Alarmas'));
     expect(find.text('Alarma de prueba'), findsOneWidget);
