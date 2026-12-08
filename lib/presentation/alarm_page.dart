@@ -1356,6 +1356,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   final recovery = switch (status['recovery']) {
                     'gps_fix' => 'Primera posición válida recibida',
                     'gps_subscribed' => 'Suscripción GPS iniciada',
+                    'gps_waiting_enabled' =>
+                      'Servicio a la espera de que actives el GPS',
+                    'arrival_restored' =>
+                      'Llegada pendiente recuperada sin repetir la alerta',
                     'boot_received' ||
                     'start_requested' ||
                     'foreground_started' => 'Arranque pendiente de posición',

@@ -179,7 +179,7 @@ class TripService : Service(), LocationListener {
             if (awaitingBootFix) {
                 awaitingBootFix = false
                 val reason = if (error is android.database.sqlite.SQLiteException) "storage_error"
-                    else BootRecovery.failure(error)
+                    else BootRecovery.failure(error, locations.isProviderEnabled(LocationManager.GPS_PROVIDER))
                 BootRecovery.block(this, reason)
             }
             MonitoringLog.record(this, "start_failed reason=${BootRecovery.failure(error)}")
@@ -204,7 +204,10 @@ class TripService : Service(), LocationListener {
 
     private fun refreshWatcher() {
         if (!store.hasScheduledAlarms()) {
-            if (awaitingBootFix) BootRecovery.record(this, "no_schedules")
+            if (awaitingBootFix) {
+                BootRecovery.record(this, if (phase == "triggered") "arrival_restored" else "no_schedules")
+                BootRecovery.clearNotice(this)
+            }
             awaitingBootFix = false
             queued.clear()
             if (phase == "triggered") {
@@ -240,7 +243,8 @@ class TripService : Service(), LocationListener {
         TripSession.service = this
         TripSession.monitoring = true
         if (awaitingBootFix) {
-            BootRecovery.record(this, "gps_subscribed")
+            val gpsEnabled = locations.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            BootRecovery.record(this, if (gpsEnabled) "gps_subscribed" else "gps_waiting_enabled")
             android.util.Log.i(TAG, "Restauración: elegibles hoy=${store.scheduledAlarms().size}")
         }
         BootRecovery.clearNotice(this)
@@ -343,7 +347,10 @@ class TripService : Service(), LocationListener {
     }
 
     override fun onProviderEnabled(provider: String) {
-        if (listening) emit("waiting")
+        if (listening) {
+            if (awaitingBootFix) BootRecovery.record(this, "gps_subscribed")
+            emit("waiting")
+        }
     }
 
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
@@ -407,7 +414,7 @@ class TripService : Service(), LocationListener {
 
     private fun foregroundMessage(): String = when {
         phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
-        lastGpsState == "disabled" -> "GPS apagado. Activa la ubicación del teléfono."
+        !locations.isProviderEnabled(LocationManager.GPS_PROVIDER) -> "GPS apagado. Activa la ubicación del teléfono."
         lastGpsState == "permission" -> "Revisa el permiso de ubicación precisa."
         fix?.let(::fresh) == true -> "Alarmas programadas"
         else -> "Esperando una ubicación GPS válida"

@@ -56,6 +56,24 @@ class TripStoreScheduleTest {
         }
     }
 
+    @Test
+    fun pendingRealArrivalSurvivesBootWithNoEnabledSchedules() {
+        val id = open().use { store ->
+            val alarmId = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            val arrival = checkNotNull(store.startScheduled(store.scheduledAlarms().single()))
+            store.setAlarmState(alarmId, "always")
+            arrival
+        }
+
+        open().use { store ->
+            store.recoverInterrupted()
+            assertFalse(store.hasScheduledAlarms())
+            assertTrue(store.hasPendingArrival())
+            assertTrue(store.transition(id, "triggered", "completed"))
+            assertFalse(store.hasPendingArrival())
+        }
+    }
+
     @After
     fun removeTestDatabase() {
         context.deleteDatabase(databaseName)
