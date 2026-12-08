@@ -229,14 +229,16 @@ class TripService : Service(), LocationListener {
     private fun startGps() {
         promote()
         if (!subscription.start {
-            if (Build.VERSION.SDK_INT >= 31) {
-                val request = LocationRequest.Builder(1_000L)
-                    .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
-                    .setMaxUpdateDelayMillis(0L)
-                    .build()
-                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
-            } else {
-                locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+            mapGpsHandoff.startWatcher {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val request = LocationRequest.Builder(1_000L)
+                        .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                        .setMaxUpdateDelayMillis(0L)
+                        .build()
+                    locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
+                } else {
+                    locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+                }
             }
         }) return
         lastCallbackMs = null
@@ -504,7 +506,7 @@ class TripService : Service(), LocationListener {
         keepMonitoringAwake(false)
         clock.removeCallbacks(heartbeat)
         if (listening) MonitoringLog.record(this, "gps_unsubscribed")
-        runCatching { subscription.stop { locations.removeUpdates(this) } }
+        runCatching { subscription.stop { mapGpsHandoff.stopWatcher { locations.removeUpdates(this) } } }
             .onFailure { MonitoringLog.record(this, "gps_unsubscribe_error") }
         fix = null
         TripSession.monitoring = false

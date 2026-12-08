@@ -62,3 +62,9 @@ Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio i
 - Las pruebas Android cubren el fallback ante una URI inaccesible y la persistencia independiente de dos tonos tras migrar desde SQLite v2. Su ejecución requiere un dispositivo Android. Queda pendiente validar la llegada con la pantalla apagada y música en un teléfono físico.
 
 - Flutter 3.50.2 pasó las 23 pruebas de la suite integrada y el análisis estático. Gradle compiló las pruebas instrumentadas en modo offline. Queda pendiente ejecutar la instrumentación en un dispositivo.
+
+## 2026-12-08 | Revisión #9 | Flutter
+
+- El canal del mapa filtra por proveedor de origen GPS. Un traspaso síncrono en el hilo principal cancela la solicitud GPS activa antes de registrarla en el otro componente. El sondeo se conserva para actualizar disponibilidad y permisos.
+- Gradle compiló la app y las pruebas Kotlin con ':app:compileDebugAndroidTestKotlin --offline'. JUnit ejecutó en la JVM las cinco regresiones de 'MapGpsHandoffTest' que cubren origen, orden de registro y cancelación y manejo de fallos. Flutter 3.50.2 pasó las seis pruebas de 'test/widget_test.dart'.
+- Queda pendiente comprobar el traspaso con GPS real en Android. No se usó el emulador compartido.
