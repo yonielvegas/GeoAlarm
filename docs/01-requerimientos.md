@@ -16,3 +16,9 @@ Evitar que pasajeros del transporte público se pasen de su parada debido a cans
 
 ## Restricciones
 Android primero; sin backend ni IA en ejecución. Validar condiciones de permisos, ahorro de batería, ubicación imprecisa y pérdida de GPS. No garantizar alarmas cuando Android detiene la app o no hay una ubicación válida. Proteger datos locales y minimizar permisos.
+
+## Historial de llegadas (#13)
+
+El historial muestra llegadas reales disparadas, con las más recientes primero y agrupadas por fecha local en español. Cada fila muestra el nombre, la hora local y una acción de mapa con etiqueta accesible. El mapa usa las coordenadas y el radio registrados al dispararse, aunque se edite o elimine la alarma.
+
+La migración v4 añade `triggeredAt` a las instantáneas existentes. Cuando la hora de activación no se registró, la interfaz indica fecha y hora desconocidas y mantiene la acción de mapa.

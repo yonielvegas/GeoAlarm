@@ -24,7 +24,7 @@ internal class TripStore(
     context: Context,
     databaseName: String = "geoalarm.db",
     private val today: () -> LocalDate = { LocalDate.now() },
-) : SQLiteOpenHelper(context, databaseName, null, 3) {
+) : SQLiteOpenHelper(context, databaseName, null, 4) {
     private val destinationColumns =
         "name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL"
 
@@ -37,7 +37,7 @@ internal class TripStore(
         createAlarmTables(db)
         addAlarmTones(db)
         db.execSQL("CREATE TABLE favorites (id INTEGER PRIMARY KEY, $destination)")
-        db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY, $destination, phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, simulated INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY, $destination, phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, triggeredAt INTEGER, simulated INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE UNIQUE INDEX one_open_trip ON history ((1)) WHERE phase IN ('active', 'triggered')")
         db.execSQL("CREATE TABLE preferences (id INTEGER PRIMARY KEY CHECK(id = 1), sound INTEGER NOT NULL, vibration INTEGER NOT NULL, theme TEXT NOT NULL, arrivalNotification INTEGER NOT NULL DEFAULT 1)")
         db.execSQL("INSERT INTO preferences (id, sound, vibration, theme) VALUES (1, 1, 1, 'system')")
@@ -95,6 +95,10 @@ internal class TripStore(
             db.execSQL("ALTER TABLE preferences ADD COLUMN arrivalNotification INTEGER NOT NULL DEFAULT 1")
         }
         if (oldVersion < 3 && newVersion >= 3) addAlarmTones(db)
+        if (oldVersion < 4 && newVersion >= 4) {
+            // Older rows don't distinguish a recorded trigger from the start of a trip.
+            db.execSQL("ALTER TABLE history ADD COLUMN triggeredAt INTEGER")
+        }
     }
 
     private fun Cursor.flag(name: String): Boolean = getInt(getColumnIndexOrThrow(name)) != 0
@@ -120,7 +124,7 @@ internal class TripStore(
         val fields = columnNames.withIndex().associate { (index, name) ->
             name to when (name) {
                 "latitude", "longitude", "radius" -> getDouble(index)
-                "id", "startedAt", "endedAt", "createdAt", "updatedAt" -> if (isNull(index)) null else getLong(index)
+                "id", "startedAt", "endedAt", "triggeredAt", "createdAt", "updatedAt" -> if (isNull(index)) null else getLong(index)
                 "days" -> getInt(index)
                 "simulated", "enabled", "favorite", "sound", "vibration" -> getInt(index) != 0
                 else -> getString(index)
@@ -299,8 +303,10 @@ internal class TripStore(
                 return null
             }
             val tripId = db.insertOrThrow("history", null, alarm.destination.values().apply {
+                val triggeredAt = System.currentTimeMillis()
                 put("phase", "triggered")
-                put("startedAt", System.currentTimeMillis())
+                put("startedAt", triggeredAt)
+                put("triggeredAt", triggeredAt)
             })
             db.setTransactionSuccessful()
             return tripId
@@ -322,6 +328,7 @@ internal class TripStore(
     fun transition(id: Long, from: String, to: String): Boolean {
         val values = ContentValues().apply {
             put("phase", to)
+            if (to == "triggered" && from != "triggered") put("triggeredAt", System.currentTimeMillis())
             if (to == "cancelled" || to == "completed") put("endedAt", System.currentTimeMillis())
         }
         return writableDatabase.update("history", values, "id = ? AND phase = ?", arrayOf(id.toString(), from)) == 1

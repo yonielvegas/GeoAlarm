@@ -209,6 +209,7 @@ class TripStoreScheduleTest {
             val fields = "id INTEGER PRIMARY KEY, name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL"
             db.execSQL("CREATE TABLE alarms ($fields)")
             db.execSQL("CREATE TABLE favorites ($fields)")
+            db.execSQL("CREATE TABLE history ($fields, phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, simulated INTEGER NOT NULL DEFAULT 0)")
             db.execSQL("CREATE TABLE preferences (id INTEGER PRIMARY KEY, sound INTEGER NOT NULL, vibration INTEGER NOT NULL, theme TEXT NOT NULL)")
             db.execSQL("INSERT INTO alarms VALUES (7, 'Destino anterior', 8.9, -79.7, 300)")
             db.execSQL("INSERT INTO favorites VALUES (3, 'Favorito anterior', 9, -79.8, 500)")
@@ -250,6 +251,12 @@ class TripStoreScheduleTest {
             db.execSQL("""
                 INSERT INTO alarms (id, name, latitude, longitude, radius, enabled, vibration, createdAt, updatedAt)
                 VALUES (7, 'Destino anterior', 8.9, -79.7, 300, 1, 0, 100, 100)
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE history (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                    latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL,
+                    phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER,
+                    simulated INTEGER NOT NULL DEFAULT 0)
             """.trimIndent())
             db.version = 2
         }

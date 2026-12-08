@@ -46,3 +46,9 @@ Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio i
 - Rol Android. Contrato `toneUri` y `toneTitle` acordado con el orquestador para #6. SQLite v3 agrega columnas anulables y conserva los registros anteriores.
 - Selector de tonos Android y documentos SAF, previsualización, fallback a GeoAlarm y foco transitorio. La simulación deja de insertar historial.
 - Pruebas focalizadas en el flujo simulado y el fallback. La escucha física con música y pantalla apagada requiere un teléfono Android.
+
+## Historial de llegadas (#13)
+
+- Rol UX/UI. Se aisló el historial de llegadas y su mapa de consulta.
+- Se acordó reservar la versión 4 para `triggeredAt` e integrar el paso correspondiente después de la migración v3 de #12. Los eventos anteriores conservan su instantánea y muestran cuándo la fecha y la hora de activación son desconocidas.
+- Verificacion local con Flutter 3.50.2: 22 pruebas Flutter superadas. Gradle compilo las pruebas instrumentadas de Android en modo offline; queda pendiente ejecutarlas en un dispositivo.
