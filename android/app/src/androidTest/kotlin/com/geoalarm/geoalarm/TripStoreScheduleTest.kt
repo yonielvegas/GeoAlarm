@@ -39,6 +39,24 @@ class TripStoreScheduleTest {
     }
 
     @Test
+    fun threeArrivalsRemainEligibleAfterEachAcknowledgmentAndAreDeduplicated() {
+        open().use { store ->
+            repeat(3) { index ->
+                store.save("alarms", null, destination.copy(name = "Destino $index"),
+                    changes = mapOf("enabled" to true))
+            }
+            val alarms = store.scheduledAlarms()
+            for ((index, alarm) in alarms.withIndex()) {
+                val arrival = checkNotNull(store.startScheduled(alarm))
+                alarms.getOrNull(index + 1)?.let { assertNull(store.startScheduled(it)) }
+                assertTrue(store.transition(arrival, "triggered", "completed"))
+                assertNull(store.startScheduled(alarm))
+            }
+            assertEquals(3, store.list("history").count { it["phase"] == "completed" })
+        }
+    }
+
+    @Test
     fun pendingRealArrivalSurvivesBootWithNoEnabledSchedules() {
         val id = open().use { store ->
             val alarmId = store.save("alarms", null, destination, changes = mapOf("enabled" to true))

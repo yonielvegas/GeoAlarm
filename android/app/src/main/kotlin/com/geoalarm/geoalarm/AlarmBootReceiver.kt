@@ -34,6 +34,7 @@ internal object BootRecovery {
 
     fun record(context: Context, status: String) {
         Log.i("GeoAlarmRecovery", status)
+        MonitoringLog.record(context, "recovery status=$status")
         preferences(context).edit().putString("status", status).apply()
     }
 
@@ -52,7 +53,7 @@ internal object BootRecovery {
         record(context, reason)
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) {
-            Log.i("GeoAlarmRecovery", "recovery_notice_disabled")
+            MonitoringLog.record(context, "recovery_notice_disabled")
             return
         }
         val message = when (reason) {
@@ -101,7 +102,7 @@ class AlarmBootReceiver : BroadcastReceiver() {
         val background = hasBackgroundLocation(context)
         val gps = manager.isProviderEnabled(LocationManager.GPS_PROVIDER)
         val notifications = context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-        Log.i("GeoAlarmRecovery", "api=${Build.VERSION.SDK_INT} precise=$precise background=$background gps=$gps notifications=$notifications")
+        MonitoringLog.record(context, "boot_permissions api=${Build.VERSION.SDK_INT} precise=$precise background=$background gps=$gps notifications=$notifications")
         val blocker = when {
             !precise -> "precise_required"
             !background -> "background_required"

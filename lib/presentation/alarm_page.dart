@@ -1492,34 +1492,111 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   icon: const Icon(Icons.refresh),
                   label: const Text('Consultar estado del servicio'),
                 ),
-                data: (status) => Column(
-                  children: [
-                    for (final item in const {
-                      'ready': 'Monitoreo con permisos completos',
-                      'running': 'Servicio en ejecución',
-                      'gps': 'GPS del dispositivo',
-                      'location': 'Ubicación precisa',
-                      'notifications': 'Notificaciones Android',
-                      'background': 'Ubicación en segundo plano',
-                    }.entries)
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          status[item.key] == true
-                              ? Icons.check_circle_outline
-                              : Icons.info_outline,
-                        ),
-                        title: Text(item.value),
-                        subtitle: Text(switch (status[item.key]) {
-                          true => 'Habilitado',
-                          false => 'Deshabilitado',
-                          _ => 'Sin información',
-                        }),
+                data: (status) {
+                  final age = status['lastFixAgeMs'];
+                  final accuracy = status['lastFixAccuracyM'];
+                  final reading = age is int && accuracy is num
+                      ? '${accuracy.toStringAsFixed(0)} m de precisión, hace '
+                            '${age ~/ 1000} s'
+                      : 'Aún no se recibió una posición válida';
+                  final recovery = switch (status['recovery']) {
+                    'gps_fix' => 'Primera posición válida recibida',
+                    'gps_subscribed' => 'Suscripción GPS iniciada',
+                    'gps_waiting_enabled' =>
+                      'Servicio a la espera de que actives el GPS',
+                    'arrival_restored' =>
+                      'Llegada pendiente recuperada sin repetir la alerta',
+                    'boot_received' ||
+                    'start_requested' ||
+                    'foreground_started' => 'Arranque pendiente de posición',
+                    'no_schedules' => 'Sin alarmas habilitadas',
+                    'precise_required' => 'Concede ubicación precisa',
+                    'background_required' => 'Selecciona Permitir siempre',
+                    'gps_disabled' => 'Activa el GPS y abre GeoAlarm',
+                    'security_rejected' =>
+                      'Android rechazó el acceso a ubicación',
+                    'storage_error' => 'No se pudieron restaurar las alarmas',
+                    'start_rejected' ||
+                    'start_error' => 'Abre GeoAlarm para reintentar el inicio',
+                    _ => 'Sin registro',
+                  };
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        status['serviceRunning'] == true
+                            ? 'Servicio en ejecución'
+                            : 'Servicio detenido',
                       ),
-                  ],
-                ),
+                      Text(
+                        status['gpsRecent'] == true
+                            ? 'GPS con posición reciente'
+                            : status['gpsSubscribed'] == true
+                            ? 'GPS suscrito · Sin posición reciente'
+                            : 'GPS sin suscripción',
+                      ),
+                      Text(reading),
+                      Text(
+                        'Alarmas elegibles hoy: ${status['eligibleAlarms'] ?? 'Sin datos'}',
+                      ),
+                      Text('Recuperación tras reinicio: $recovery'),
+                      const SizedBox(height: 8),
+                      for (final item in const {
+                        'gps': 'GPS del dispositivo',
+                        'location': 'Ubicación precisa',
+                        'notifications': 'Notificaciones Android',
+                        'background': 'Ubicación en segundo plano',
+                        'batteryExempt': 'Exención de optimización de batería',
+                        'batterySaver': 'Ahorro de batería del sistema',
+                      }.entries)
+                        Text(
+                          '${item.value}: ${switch (status[item.key]) {
+                            true => 'Sí',
+                            false => 'No',
+                            _ => 'Sin datos',
+                          }}',
+                        ),
+                      if (status['honor'] == true) ...[
+                        const SizedBox(height: 8),
+                        const Text(
+                          'HONOR: en Ajustes > Batería > Inicio de aplicaciones, '
+                          'selecciona gestión manual para GeoAlarm y habilita '
+                          'inicio automático, inicio secundario y ejecución en '
+                          'segundo plano. Confirma estos ajustes en MagicOS.',
+                        ),
+                      ],
+                    ],
+                  );
+                },
               ),
+          OutlinedButton.icon(
+            onPressed: () => ref.invalidate(monitoringProvider),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Actualizar diagnóstico'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _busy
+                ? null
+                : () => _run(() async {
+                    final log = await Native.send('exportMonitoringLog');
+                    if (log is! String || log.isEmpty) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Aún no hay eventos')),
+                        );
+                      }
+                      return;
+                    }
+                    await Clipboard.setData(ClipboardData(text: log));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Registro copiado')),
+                      );
+                    }
+                  }),
+            icon: const Icon(Icons.copy_outlined),
+            label: const Text('Copiar registro técnico'),
+          ),
           OutlinedButton.icon(
             onPressed: _busy
                 ? null
