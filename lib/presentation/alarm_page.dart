@@ -24,7 +24,16 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     with WidgetsBindingObserver {
   final _map = MapController();
   final _mapKey = GlobalKey();
-  LatLng? _pendingLocationCenter;
+  StreamSubscription<Fields>? _mapLocations;
+  Timer? _locateTimeout;
+  double? _accuracy;
+  Duration? _fixLifetime;
+  final _fixAge = Stopwatch();
+  String? _locationStatus;
+  bool _foreground = true;
+  bool _following = false;
+  bool _locationRequested = false;
+  bool _centerAtLocationZoom = false;
   bool _locating = false;
   String? _previewStatus;
   final _scroll = ScrollController();
@@ -87,6 +96,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   @override
   void deactivate() {
     _attached = false;
+    _stopMapLocations();
     _revision++;
     super.deactivate();
   }
@@ -100,6 +110,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
+    if (_foreground != foreground) {
+      setState(() => _foreground = foreground);
+      if (!foreground) _stopMapLocations();
+    }
     if (mounted && _attached && state == AppLifecycleState.resumed) {
       unawaited(_refresh());
       _refreshSchedule();
@@ -196,6 +213,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final point = _point(item);
     if (point == null) return;
     setState(() {
+      _stopFollowing();
       _draft = item;
       _tab = 0;
       _results = null;
@@ -203,59 +221,146 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     if (center && _mapReady) _map.move(point, 15);
   }
 
-  Future<void> _locate() => _run(() async {
-    setState(() => _locating = true);
-    try {
-      final location = await Native.read('locate').timeout(
-        const Duration(seconds: 22),
-        onTimeout: () => throw PlatformException(
-          code: 'location_timeout',
-          message: 'La búsqueda tardó demasiado. Vuelve a intentar.',
-        ),
-      );
-      final point = _point(location);
-      if (point == null) {
-        throw PlatformException(
-          code: 'location_invalid',
-          message: 'Android no devolvió una ubicación válida.',
-        );
+  void _syncMapLocations(bool visible) {
+    if (!visible) {
+      _stopMapLocations();
+      return;
+    }
+    _mapLocations ??= Native.mapLocations.listen(
+      _receiveMapLocation,
+      onError: (Object _) => _receiveMapLocation({'status': 'gps_unavailable'}),
+    );
+  }
+
+  void _stopMapLocations() {
+    _mapLocations?.cancel();
+    _mapLocations = null;
+    _locationExpiry?.cancel();
+    _stopFollowing();
+    _located = null;
+    _locationStatus = null;
+  }
+
+  void _stopFollowing() {
+    _following = false;
+    _locationRequested = false;
+    _locating = false;
+    _locateTimeout?.cancel();
+  }
+
+  bool get _hasRecentPosition =>
+      _located != null && _fixAge.elapsed < _fixLifetime!;
+
+  void _receiveMapLocation(Fields update) {
+    if (!mounted || !_attached || _mapLocations == null) return;
+    final status = update['status'];
+    if (status is String) {
+      if (status == 'waiting') {
+        if (_locationStatus != null) setState(() => _locationStatus = null);
+        return;
       }
-      if (!mounted) return;
       _locationExpiry?.cancel();
       setState(() {
-        _located = point;
-        _pendingLocationCenter = point;
-      });
-      _locationExpiry = Timer(
-        Duration(milliseconds: (location['validForMs'] as int?) ?? 15000),
-        () {
-          if (mounted) setState(() => _located = null);
-        },
-      );
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _centerOnLocation();
-        final context = _mapKey.currentContext;
-        if (context != null) {
-          unawaited(
-            Scrollable.ensureVisible(
-              context,
-              duration: const Duration(milliseconds: 260),
-              alignment: 0.15,
-            ),
-          );
+        _located = null;
+        _locationStatus = status;
+        if (_locationRequested && status != 'location_permission') {
+          _stopFollowing();
         }
       });
-    } finally {
-      if (mounted) setState(() => _locating = false);
+      return;
     }
-  });
+    final point = _point(update);
+    final accuracy = update['accuracy'];
+    final validForMs = update['validForMs'];
+    if (point == null ||
+        accuracy is! num ||
+        !accuracy.isFinite ||
+        accuracy < 0 ||
+        validForMs is! int ||
+        validForMs <= 0 ||
+        validForMs > 15000) {
+      return;
+    }
+
+    final lifetime = Duration(milliseconds: validForMs);
+    _fixAge
+      ..reset()
+      ..start();
+    _locationExpiry?.cancel();
+    _locationExpiry = Timer(lifetime, () {
+      if (!mounted) return;
+      setState(() {
+        _located = null;
+        _locationStatus = 'gps_unavailable';
+      });
+    });
+    setState(() {
+      _located = point;
+      _accuracy = accuracy.toDouble();
+      _fixLifetime = lifetime;
+      _locationStatus = null;
+      if (_following) {
+        _locating = false;
+        _locateTimeout?.cancel();
+      }
+    });
+    _centerOnLocation();
+  }
+
+  Future<void> _locate() async {
+    setState(() {
+      _following = true;
+      _locationRequested = true;
+      _centerAtLocationZoom = true;
+      _locating = !_hasRecentPosition;
+      _error = null;
+    });
+    if (!_hasRecentPosition) {
+      // The native stream resumes acquiring fixes after permission is granted.
+      try {
+        await Native.send('requestMapLocationPermission');
+      } catch (error) {
+        if (mounted && _locationRequested) {
+          setState(() {
+            _stopFollowing();
+            _error = _message(error);
+          });
+        }
+        return;
+      }
+      if (!mounted || !_following || !_locationRequested) return;
+      if (!_hasRecentPosition) {
+        if (_locationStatus == 'gps_disabled') {
+          setState(_stopFollowing);
+          return;
+        }
+        _locateTimeout?.cancel();
+        _locateTimeout = Timer(const Duration(seconds: 15), () {
+          setState(() {
+            _stopFollowing();
+            _locationStatus = 'gps_unavailable';
+          });
+        });
+      }
+    }
+
+    _centerOnLocation();
+    final context = _mapKey.currentContext;
+    if (context != null && context.mounted) {
+      unawaited(
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 260),
+          alignment: 0.15,
+        ),
+      );
+    }
+  }
 
   void _centerOnLocation() {
-    final center = _pendingLocationCenter;
-    if (center == null || !_mapReady) return;
-    _pendingLocationCenter = null;
-    _map.move(center, 16);
+    if (!_following || !_mapReady || !_hasRecentPosition) return;
+    _map.move(_located!, _centerAtLocationZoom ? 16 : _map.camera.zoom);
+    _centerAtLocationZoom = false;
   }
 
   Future<void> _search() => _run(() async {
@@ -268,7 +373,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     }
     FocusScope.of(context).unfocus();
     setState(() => _results = null);
-    final point = _located;
+    final point = _hasRecentPosition ? _located : null;
     final inPanama =
         point != null &&
         point.latitude >= 7 &&
@@ -626,6 +731,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _events?.cancel();
+    _stopMapLocations();
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
         Native.send(
@@ -708,13 +814,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         ? Map<String, Object?>.from(_trip!['destination'] as Map)
         : _draft;
     final destination = _point(target);
-    final position =
-        _located ??
-        (_inTrip
-            ? (_syncError == null && _trip?['gps'] == 'available'
-                  ? _point(_trip)
-                  : null)
-            : null);
+    final position = _located;
     final scheme = Theme.of(context).colorScheme;
     return ClipRRect(
       key: _mapKey,
@@ -724,12 +824,14 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         child: FlutterMap(
           mapController: _map,
           options: MapOptions(
-            initialCenter:
-                position ?? destination ?? const LatLng(8.98, -79.52),
+            initialCenter: destination ?? const LatLng(8.98, -79.52),
             initialZoom: destination == null ? 12 : 15,
             onMapReady: () {
               _mapReady = true;
               _centerOnLocation();
+            },
+            onPositionChanged: (_, hasGesture) {
+              if (hasGesture && _following) setState(_stopFollowing);
             },
             onTap: (_, point) {
               if (!_showTrip && !_busy) {
@@ -757,6 +859,15 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             ),
             CircleLayer(
               circles: [
+                if (position != null)
+                  CircleMarker(
+                    point: position,
+                    radius: _accuracy!,
+                    useRadiusInMeter: true,
+                    color: Colors.blue.withAlpha(42),
+                    borderColor: Colors.blue,
+                    borderStrokeWidth: 1.5,
+                  ),
                 for (final row in active)
                   CircleMarker(
                     point: _point(row)!,
@@ -825,6 +936,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     icon: const Icon(Icons.radar),
                     onPressed: () {
                       if (!_mapReady) return;
+                      setState(_stopFollowing);
                       final points = active.map((row) => _point(row)!).toSet();
                       if (points.length == 1) {
                         _map.move(points.first, 14);
@@ -945,6 +1057,12 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     });
   }
 
+  Widget _locationButton() => OutlinedButton.icon(
+    onPressed: _busy || _locating ? null : _locate,
+    icon: const Icon(Icons.my_location),
+    label: Text(_locating ? 'Buscando ubicación…' : 'Mi ubicación'),
+  );
+
   List<Widget> _home(AsyncValue<List<Fields>> alarms) {
     final rows = alarms.valueOrNull ?? [];
     final draft = _draft;
@@ -1001,6 +1119,16 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         ),
       const SizedBox(height: 12),
       _mapView(rows),
+      if (_showTrip)
+        Align(alignment: Alignment.centerLeft, child: _locationButton()),
+      if (_locationStatus == 'gps_disabled')
+        const Text('Activa el GPS para ver tu ubicación.'),
+      if (_locationStatus == 'gps_unavailable')
+        const Text('No hay una ubicación reciente. Intenta con mejor señal.'),
+      if (_locationStatus == 'location_permission')
+        const Text(
+          'Concede el permiso de ubicación precisa para ver tu posición.',
+        ),
       if (_tileError)
         const Text('El mapa puede estar incompleto. Puedes usar coordenadas.'),
       if (!_showTrip) ...[
@@ -1009,11 +1137,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         Wrap(
           spacing: 8,
           children: [
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _locate,
-              icon: const Icon(Icons.my_location),
-              label: Text(_locating ? 'Buscando ubicación…' : 'Mi ubicación'),
-            ),
+            _locationButton(),
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _edit(),
               icon: const Icon(Icons.pin_drop_outlined),
@@ -1433,6 +1557,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final alarms = ref.watch(libraryProvider('alarms'));
     final scheme = Theme.of(context).colorScheme;
     if (tab != 0) _mapReady = false;
+    final mapVisible = tab == 0 && (ModalRoute.isCurrentOf(context) ?? true);
+    _syncMapLocations(mapVisible && _foreground && _attached);
     return Scaffold(
       appBar: AppBar(
         title: Text(['GeoAlarm', 'Alarmas', 'Historial', 'Ajustes'][tab]),

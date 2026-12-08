@@ -25,3 +25,10 @@ Prueba automatizada añadida en `TripStoreScheduleTest` para reabrir SQLite y co
 Verificación local #7: `flutter test --no-pub test/geofence_test.dart` pasó 15/15 con Flutter 3.50.2. La prueba SQLite requiere instrumentación Android.
 
 Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio intenta iniciar y suscribirse al proveedor. `gps_waiting_enabled` indica que espera a que el usuario active ubicación, sin requerir que abra GeoAlarm cuando Android mantiene el servicio. Si el sistema rechaza el servicio de ubicación, se conserva el aviso con la acción correspondiente. `arrival_restored` indica que se recuperó una llegada real pendiente sin necesidad de horarios habilitados ni reproducción. Se añadió una regresión SQLite para este caso. La comprobación de que el GPS se recupera al encenderlo sigue en el protocolo físico.
+
+## 2026-12-08 | #9 | Flutter
+
+- Inicio recibe ubicaciones Android por un canal independiente. Usa el proveedor pasivo mientras TripService monitorea y solicita GPS para el mapa cuando no hay monitoreo. Boot y el contrato del viaje se conservan.
+- Flutter 3.50.2. La suite focalizada 'flutter test --no-pub test/widget_test.dart' pasó 6 de 6. La prueba de #9 verificó posición y radio de precisión, centrado con Mi ubicación, seguimiento, gesto manual, conservación del destino, GPS apagado, solicitud de permiso, caducidad, tiempo de espera y cancelación y reanudación de la suscripción.
+- El análisis focalizado de los archivos Dart modificados terminó sin hallazgos. 'flutter build apk --debug --no-pub' generó el APK de depuración y comprobó la compilación del canal Android.
+- Validación en teléfono pendiente. Recorrer un tramo con Inicio visible, primero sin monitoreo activo y luego con una alarma programada activa. Verificar movimiento del marcador, círculo, cámara y destino. Repetir con GPS desactivado y al volver a Inicio desde otra pantalla. No se utilizó el emulador compartido.

@@ -20,6 +20,7 @@ class MainActivity : FlutterActivity() {
     private lateinit var store: TripStore
     private val searchWorker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
+    private var mapLocations: MapLocationStream? = null
     private var locationRequest: CurrentLocationRequest? = null
     private var permissionCallback: (() -> Unit)? = null
     private var eventListener: ((Map<String, Any?>) -> Unit)? = null
@@ -30,6 +31,9 @@ class MainActivity : FlutterActivity() {
         if (TripSession.service == null) store.recoverInterrupted()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "geoalarm/native").setMethodCallHandler(::handle)
+        val locations = MapLocationStream(getSystemService(LocationManager::class.java), handler, ::hasPreciseLocation)
+        mapLocations = locations
+        EventChannel(messenger, "geoalarm/map_location").setStreamHandler(locations)
         EventChannel(messenger, "geoalarm/trip").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
                 val listener: (Map<String, Any?>) -> Unit = { events.success(it) }
@@ -146,6 +150,7 @@ class MainActivity : FlutterActivity() {
                     store.setSettings(call.arguments as Map<*, *>)
                     result.success(store.settings())
                 }
+                "requestMapLocationPermission" -> withLocation(result) { result.success(null) }
                 "locate" -> withLocation(result) { locate(result) }
                 "startAlertPreview" -> {
                     val prefs = store.settings()
@@ -284,6 +289,7 @@ class MainActivity : FlutterActivity() {
         }
     }
     override fun onDestroy() {
+        mapLocations?.close()
         locationRequest?.close()
         AlertPlayback.stop("preview")
         if (TripSession.sink === eventListener) TripSession.sink = null
