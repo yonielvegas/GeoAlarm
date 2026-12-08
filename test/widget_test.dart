@@ -8,6 +8,90 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geoalarm/main.dart';
 
 void main() {
+  testWidgets('Guardar conserva el formulario tras un error y edita el ID', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const channel = MethodChannel('geoalarm/native');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final writes = <Map<String, Object?>>[];
+    Map<String, Object?>? alarm;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'list':
+          return call.arguments['kind'] == 'alarms' && alarm != null
+              ? [alarm]
+              : <Object?>[];
+        case 'settings':
+        case 'snapshot':
+        case 'monitoringStatus':
+          return <String, Object?>{};
+        case 'save':
+          final fields = Map<String, Object?>.from(call.arguments as Map);
+          writes.add(fields);
+          if (writes.length == 1) {
+            throw PlatformException(
+              code: 'storage',
+              message: 'Error de prueba',
+            );
+          }
+          return alarm = {...fields, 'id': 41, 'enabled': false};
+        default:
+          throw MissingPluginException(call.method);
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(const GeoAlarmApp());
+    await tester.pumpAndSettle();
+    await tester.tapAt(
+      tester.getTopLeft(find.byType(FlutterMap)) + const Offset(80, 140),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(writes, isEmpty);
+    await tap(find.text('Guardar alarma'));
+    final form = find.byType(Form);
+    final name = find
+        .descendant(of: form, matching: find.byType(TextFormField))
+        .first;
+    await tester.enterText(name, 'Alarma de prueba');
+    final submit = find.descendant(
+      of: form,
+      matching: find.text('Guardar alarma'),
+    );
+    await tap(submit);
+    expect(find.text('Error de prueba'), findsOneWidget);
+    expect(find.text('Alarma de prueba'), findsOneWidget);
+    expect(writes.single['id'], isNull);
+    expect(alarm, isNull);
+
+    await tap(submit);
+    expect(form, findsNothing);
+    expect(writes[1], writes[0]);
+    expect(alarm!['id'], 41);
+
+    await tap(find.text('Alarmas'));
+    expect(find.text('Alarma de prueba'), findsOneWidget);
+    await tap(find.byTooltip('Editar alarma'));
+    await tester.enterText(name, 'Alarma editada');
+    await tap(find.descendant(of: form, matching: find.byTooltip('Martes')));
+    await tap(find.text('Guardar cambios'));
+    expect(writes.last['id'], 41);
+    expect(writes.last['days'], 125);
+    expect(find.text('Alarma editada'), findsOneWidget);
+    expect(find.text('Alarma de prueba'), findsNothing);
+    await tap(find.text('Inicio'));
+    expect(find.text('Alarma editada'), findsOneWidget);
+  });
+
   testWidgets('GeoAlarm abre sin red y con almacenamiento vacío', (
     tester,
   ) async {

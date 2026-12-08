@@ -108,24 +108,57 @@ internal class TripStore(
         flag("sound"), flag("vibration"),
     )
 
+    private fun Cursor.row(table: String, date: LocalDate): Map<String, Any?> {
+        val fields = columnNames.withIndex().associate { (index, name) ->
+            name to when (name) {
+                "latitude", "longitude", "radius" -> getDouble(index)
+                "id", "startedAt", "endedAt", "createdAt", "updatedAt" -> if (isNull(index)) null else getLong(index)
+                "days" -> getInt(index)
+                "simulated", "enabled", "favorite", "sound", "vibration" -> getInt(index) != 0
+                else -> getString(index)
+            }
+        }
+        return if (table == "alarms") fields + ("activeToday" to activeOn(date)) else fields
+    }
+
     fun list(table: String): List<Map<String, Any?>> {
         require(table in setOf("alarms", "favorites", "history"))
         val date = today()
         return readableDatabase.query(table, null, null, null, null, null, "id DESC").use { cursor ->
             buildList {
-                while (cursor.moveToNext()) {
-                    val row = cursor.columnNames.withIndex().associate { (index, name) ->
-                        name to when (name) {
-                            "latitude", "longitude", "radius" -> cursor.getDouble(index)
-                            "id", "startedAt", "endedAt", "createdAt", "updatedAt" -> if (cursor.isNull(index)) null else cursor.getLong(index)
-                            "days" -> cursor.getInt(index)
-                            "simulated", "enabled", "favorite", "sound", "vibration" -> cursor.getInt(index) != 0
-                            else -> cursor.getString(index)
-                        }
-                    }
-                    add(if (table == "alarms") row + ("activeToday" to cursor.activeOn(date)) else row)
-                }
+                while (cursor.moveToNext()) add(cursor.row(table, date))
             }
+        }
+    }
+
+    fun saveAlarm(id: Long?, destination: Destination, changes: Map<*, *>): Map<String, Any?> =
+        writeConfirmedAlarm {
+            save("alarms", id, destination, changes = changes)
+        }
+
+    fun setFavorite(id: Long, favorite: Boolean): Map<String, Any?> = writeConfirmedAlarm {
+        val values = ContentValues().apply {
+            put("favorite", favorite)
+            put("updatedAt", System.currentTimeMillis())
+        }
+        check(writableDatabase.update("alarms", values, "id = ?", arrayOf(id.toString())) == 1)
+        id
+    }
+
+    private fun writeConfirmedAlarm(write: () -> Long): Map<String, Any?> {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val id = write()
+            val row = db.query("alarms", null, "id = ?", arrayOf(id.toString()), null, null, null)
+                .use { cursor ->
+                    check(cursor.moveToFirst())
+                    cursor.row("alarms", today())
+                }
+            db.setTransactionSuccessful()
+            return row
+        } finally {
+            db.endTransaction()
         }
     }
 

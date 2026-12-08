@@ -90,13 +90,22 @@ class MainActivity : FlutterActivity() {
                 "list" -> result.success(store.list(requireNotNull(call.argument<String>("kind"))))
                 "save" -> {
                     val kind = requireNotNull(call.argument<String>("kind"))
+                    val id = call.argument<Number>("id")?.toLong()
                     val args = (call.arguments as? Map<*, *>).orEmpty().filterKeys {
                         it !in setOf("enabled", "pausedDate")
                     }
-                    val id = store.save(kind, call.argument<Number>("id")?.toLong(), destination(call),
-                        call.argument<String>("phase"), args)
-                    if (kind == "alarms") syncMonitor()
-                    result.success(id)
+                    if (kind != "alarms") {
+                        result.success(store.save(kind, id, destination(call), call.argument<String>("phase"), args))
+                    } else {
+                        val row = if (id != null && args.keys == setOf("kind", "id", "favorite")) {
+                            store.setFavorite(id, requireNotNull(call.argument<Boolean>("favorite")))
+                        } else {
+                            store.saveAlarm(id, destination(call), args)
+                        }
+                        val refresh = runCatching { syncMonitor() }
+                        refresh.onFailure { android.util.Log.w("GeoAlarm", "No se pudo sincronizar el monitoreo", it) }
+                        result.success(if (refresh.isFailure) row + ("monitorSyncFailed" to true) else row)
+                    }
                 }
                 "delete" -> {
                     store.delete(requireNotNull(call.argument<String>("kind")), requireNotNull(call.argument<Number>("id")).toLong())
