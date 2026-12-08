@@ -1058,6 +1058,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     label: Text(_locating ? 'Buscando ubicación…' : 'Mi ubicación'),
   );
 
+  static const _homeActionStyle = ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(Size.square(48)),
+  );
+
   List<Widget> _home(AsyncValue<List<Fields>> alarms) {
     final rows = alarms.valueOrNull ?? [];
     final draft = _draft;
@@ -1136,7 +1140,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _edit(),
               icon: const Icon(Icons.pin_drop_outlined),
-              label: const Text('Ingresar coordenadas'),
+              label: const Text('Manualmente'),
             ),
           ],
         ),
@@ -1172,20 +1176,23 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   spacing: 8,
                   runSpacing: 6,
                   children: [
-                    FilledButton.icon(
+                    IconButton.filled(
+                      tooltip: 'Guardar alarma',
+                      style: _homeActionStyle,
                       onPressed: _busy ? null : () => _edit(draft),
-                      icon: const Icon(Icons.bookmark_add_outlined),
-                      label: const Text('Guardar alarma'),
+                      icon: const Icon(Icons.save_outlined),
                     ),
-                    OutlinedButton.icon(
+                    IconButton.outlined(
+                      tooltip: 'Configurar',
+                      style: _homeActionStyle,
                       onPressed: _busy ? null : () => _edit(draft),
-                      icon: const Icon(Icons.tune),
-                      label: const Text('Configurar'),
+                      icon: const Icon(Icons.settings_outlined),
                     ),
-                    OutlinedButton.icon(
+                    IconButton.outlined(
+                      tooltip: 'Simular viaje',
+                      style: _homeActionStyle,
                       onPressed: _busy ? null : _simulate,
                       icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Simular viaje'),
                     ),
                     if (draft['id'] != null)
                       OutlinedButton.icon(

@@ -44,7 +44,12 @@ void main() {
               message: 'Error de prueba',
             );
           }
-          return alarm = {...fields, 'id': 41, 'enabled': false};
+          return alarm = {
+            if (fields['id'] == 41 && alarm != null) ...alarm!,
+            ...fields,
+            'id': 41,
+            'enabled': false,
+          };
         default:
           throw MissingPluginException(call.method);
       }
@@ -63,8 +68,26 @@ void main() {
     await tap(find.byTooltip('Buscar destino'));
     expect(find.text('Sugerencia de prueba'), findsOneWidget);
     expect(writes, isEmpty);
-
-    await tap(find.text('Ingresar coordenadas'));
+    expect(find.text('Manualmente'), findsOneWidget);
+    expect(find.byIcon(Icons.pin_drop_outlined), findsOneWidget);
+    for (final (label, icon) in [
+      ('Guardar alarma', Icons.save_outlined),
+      ('Configurar', Icons.settings_outlined),
+      ('Simular viaje', Icons.play_arrow_rounded),
+    ]) {
+      final control = find.byTooltip(label);
+      expect(find.text(label), findsNothing);
+      expect(
+        find.descendant(of: control, matching: find.byIcon(icon)),
+        findsOneWidget,
+      );
+      expect(tester.getSize(control).shortestSide, greaterThanOrEqualTo(48));
+    }
+    await tap(find.byTooltip('Configurar'));
+    expect(find.byType(Form), findsOneWidget);
+    expect(writes, isEmpty);
+    await tap(find.text('Cancelar'));
+    await tap(find.byTooltip('Guardar alarma'));
     final form = find.byType(Form);
     final fields = find.descendant(
       of: form,
@@ -105,6 +128,39 @@ void main() {
     expect(find.text('Alarma de prueba'), findsNothing);
     await tap(find.text('Inicio'));
     expect(find.text('Alarma editada'), findsOneWidget);
+
+    final addFavorite = find.byTooltip('Guardar en favoritos').first;
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: addFavorite,
+              matching: find.byIcon(Icons.favorite_border),
+            ),
+          )
+          .color,
+      Theme.of(tester.element(addFavorite)).colorScheme.onSurfaceVariant,
+    );
+    await tap(addFavorite);
+    expect(writes.last, {'id': 41, 'favorite': true, 'kind': 'alarms'});
+    final removeFavorite = find.byTooltip('Quitar de favoritos').first;
+    expect(
+      tester
+          .widget<Icon>(
+            find.descendant(
+              of: removeFavorite,
+              matching: find.byIcon(Icons.favorite),
+            ),
+          )
+          .color,
+      Colors.red.shade700,
+    );
+    await tap(find.text('Alarmas'));
+    await tap(find.text('Inicio'));
+    expect(find.byTooltip('Quitar de favoritos'), findsWidgets);
+    await tap(find.byTooltip('Quitar de favoritos').first);
+    expect(writes.last, {'id': 41, 'favorite': false, 'kind': 'alarms'});
+    expect(find.byTooltip('Guardar en favoritos'), findsWidgets);
   });
 
   testWidgets('GeoAlarm abre sin red y con almacenamiento vacío', (
@@ -468,8 +524,8 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Simular viaje'));
-      await tester.tap(find.text('Simular viaje'));
+      await tester.ensureVisible(find.byTooltip('Simular viaje'));
+      await tester.tap(find.byTooltip('Simular viaje'));
       for (var step = 0; step < 31; step++) {
         await tester.pump(const Duration(milliseconds: 650));
       }
