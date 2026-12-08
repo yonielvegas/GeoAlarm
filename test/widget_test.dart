@@ -192,37 +192,155 @@ void main() {
     expect(calls, isNot(contains('locate')));
   });
 
-  testWidgets('Mi ubicación obtiene una posición y centra el mapa', (
+  testWidgets('Inicio sigue posiciones recientes hasta mover el mapa', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(800, 1050));
+    await tester.binding.setSurfaceSize(const Size(800, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    const channel = MethodChannel('geoalarm/native');
+    const methods = MethodChannel('geoalarm/native');
+    const locations = EventChannel('geoalarm/map_location');
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      return switch (call.method) {
-        'list' => <Object?>[],
-        'settings' || 'snapshot' => <String, Object?>{},
-        'locate' => {
-          'latitude': 8.91,
-          'longitude': -79.64,
-          'validForMs': 15000,
+    late MockStreamHandlerEventSink fixes;
+    var subscriptions = 0;
+    var cancellations = 0;
+    var permissionRequests = 0;
+    messenger.setMockStreamHandler(
+      locations,
+      MockStreamHandler.inline(
+        onListen: (_, sink) {
+          subscriptions++;
+          fixes = sink;
         },
-        _ => throw MissingPluginException(call.method),
-      };
+        onCancel: (_) => cancellations++,
+      ),
+    );
+    messenger.setMockMethodCallHandler(methods, (call) async {
+      switch (call.method) {
+        case 'list':
+          return <Object?>[];
+        case 'settings':
+        case 'snapshot':
+          return <String, Object?>{};
+        case 'requestMapLocationPermission':
+          permissionRequests++;
+          return null;
+        default:
+          throw MissingPluginException(call.method);
+      }
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(methods, null);
+      messenger.setMockStreamHandler(locations, null);
+    });
 
     await tester.pumpWidget(const GeoAlarmApp());
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Mi ubicación'));
-    await tester.tap(find.text('Mi ubicación'));
+    expect(subscriptions, 1);
+    final map = find.byType(FlutterMap);
+    final controller = tester.widget<FlutterMap>(map).mapController!;
+    await tester.ensureVisible(map);
+    await tester.tapAt(tester.getCenter(map) + const Offset(-45, -30));
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
-    expect(map.mapController!.camera.center.latitude, closeTo(8.91, .0001));
-    expect(map.mapController!.camera.center.longitude, closeTo(-79.64, .0001));
-    expect(find.byIcon(Icons.my_location), findsWidgets);
-    expect(find.text('Guardar alarma'), findsNothing);
+
+    Marker marker(String label) => tester
+        .widget<MarkerLayer>(find.byType(MarkerLayer))
+        .markers
+        .singleWhere((marker) => (marker.child as Icon).semanticLabel == label);
+
+    final destination = marker('Destino').point;
+    final initialCenter = controller.camera.center;
+
+    Future<void> fix(
+      double latitude,
+      double accuracy, {
+      int lifetime = 15000,
+    }) async {
+      fixes.success({
+        'latitude': latitude,
+        'longitude': -79.64,
+        'accuracy': accuracy,
+        'validForMs': lifetime,
+      });
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await fix(8.91, 27);
+    expect(controller.camera.center, initialCenter);
+    expect(marker('Ubicación actual').point.latitude, 8.91);
+    expect(
+      tester.widget<CircleLayer>(find.byType(CircleLayer)).circles.first.radius,
+      27,
+    );
+
+    final locate = find.text('Mi ubicación');
+    await tester.ensureVisible(locate);
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(controller.camera.center.latitude, closeTo(8.91, .0001));
+    expect(controller.camera.center.longitude, closeTo(-79.64, .0001));
+    expect(permissionRequests, 0);
+
+    await fix(8.92, 12);
+    expect(controller.camera.center.latitude, closeTo(8.92, .0001));
+    expect(
+      tester.widget<CircleLayer>(find.byType(CircleLayer)).circles.first.radius,
+      12,
+    );
+
+    await tester.dragFrom(tester.getCenter(map), const Offset(90, 0));
+    await tester.pumpAndSettle();
+    final manualCenter = controller.camera.center;
+    expect(manualCenter.longitude, isNot(closeTo(-79.64, .0001)));
+
+    await fix(8.93, 6);
+    expect(controller.camera.center, manualCenter);
+    expect(marker('Ubicación actual').point.latitude, 8.93);
+    expect(marker('Destino').point, destination);
+    await fix(8.99, 1, lifetime: 0);
+    expect(marker('Ubicación actual').point.latitude, 8.93);
+
+    fixes.success({'status': 'gps_disabled'});
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<MarkerLayer>(find.byType(MarkerLayer)).markers,
+      hasLength(1),
+    );
+    expect(find.text('Activa el GPS para ver tu ubicación.'), findsOneWidget);
+
+    fixes.success({'status': 'location_permission'});
+    await tester.pump();
+    await tester.pump();
+    await tester.ensureVisible(locate);
+    await tester.tap(locate);
+    await tester.pump();
+    expect(permissionRequests, 1);
+    await tester.pump(const Duration(seconds: 15));
+    expect(
+      find.text('No hay una ubicación reciente. Intenta con mejor señal.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Historial').last);
+    await tester.pumpAndSettle();
+    expect(cancellations, 1);
+    await tester.tap(find.text('Inicio'));
+    await tester.pumpAndSettle();
+    expect(subscriptions, 2);
+    expect(marker('Destino').point, destination);
+
+    await fix(8.94, 8, lifetime: 500);
+    await tester.pump(const Duration(milliseconds: 501));
+    expect(
+      tester.widget<MarkerLayer>(find.byType(MarkerLayer)).markers,
+      hasLength(1),
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(cancellations, 2);
   });
 
   testWidgets(

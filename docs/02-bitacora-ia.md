@@ -9,3 +9,10 @@
 
 ## Plantilla para siguientes iteraciones
 Fecha | agente/rol | instrucción | archivos modificados | comando y resultado real | revisión humana | commit
+
+## 2026-12-08 | #9 | Flutter
+
+- Inicio recibe ubicaciones Android por un canal independiente. Usa el proveedor pasivo mientras TripService monitorea y solicita GPS para el mapa cuando no hay monitoreo. Boot y el contrato del viaje se conservan.
+- Flutter 3.50.2. La suite focalizada 'flutter test --no-pub test/widget_test.dart' pasó 6 de 6. La prueba de #9 verificó posición y radio de precisión, centrado con Mi ubicación, seguimiento, gesto manual, conservación del destino, GPS apagado, solicitud de permiso, caducidad, tiempo de espera y cancelación y reanudación de la suscripción.
+- El análisis focalizado de los archivos Dart modificados terminó sin hallazgos. 'flutter build apk --debug --no-pub' generó el APK de depuración y comprobó la compilación del canal Android.
+- Validación en teléfono pendiente. Recorrer un tramo con Inicio visible, primero sin monitoreo activo y luego con una alarma programada activa. Verificar movimiento del marcador, círculo, cámara y destino. Repetir con GPS desactivado y al volver a Inicio desde otra pantalla. No se utilizó el emulador compartido.
