@@ -14,4 +14,6 @@ Fecha | agente/rol | instrucción | archivos modificados | comando y resultado r
 
 - Rol Android. Contrato `toneUri` y `toneTitle` acordado con el orquestador para #6. SQLite v3 agrega columnas anulables y conserva los registros anteriores.
 - Selector de tonos Android y documentos SAF, previsualización, fallback a GeoAlarm y foco transitorio. La simulación deja de insertar historial.
-- Pruebas focalizadas en el flujo simulado y el fallback. La escucha física con música y pantalla apagada requiere un teléfono Android.
+- Integración local con #6 (`71adc8d`). El formulario guarda ambos campos mediante el contrato de confirmación de SQLite.
+- Flutter 3.50.2: 22 pruebas focalizadas de widget y geocerca aprobadas. `flutter analyze --no-pub` sin hallazgos. Gradle compiló los APK de depuración de la app y de instrumentación con las herramientas instaladas.
+- Las pruebas Android cubren el fallback ante una URI inaccesible y la persistencia independiente de dos tonos tras migrar desde SQLite v2. Su ejecución requiere un dispositivo Android. Queda pendiente validar la llegada con la pantalla apagada y música en un teléfono físico.
