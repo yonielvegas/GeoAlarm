@@ -695,11 +695,14 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   : null)
             : null);
     final scheme = Theme.of(context).colorScheme;
+    final mapHeight = (MediaQuery.sizeOf(context).height * .48)
+        .clamp(360.0, 560.0)
+        .toDouble();
     return ClipRRect(
       key: _mapKey,
-      borderRadius: BorderRadius.circular(26),
+      borderRadius: BorderRadius.circular(20),
       child: SizedBox(
-        height: 340,
+        height: mapHeight,
         child: FlutterMap(
           mapController: _map,
           options: MapOptions(
@@ -848,9 +851,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
   Widget _glass(Widget child, {bool highlighted = false}) {
     final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(24);
+    final radius = BorderRadius.circular(18);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
@@ -867,7 +870,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             ),
             child: Material(
               type: MaterialType.transparency,
-              child: Padding(padding: const EdgeInsets.all(16), child: child),
+              child: Padding(padding: const EdgeInsets.all(10), child: child),
             ),
           ),
         ),
@@ -876,7 +879,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   Widget _section(String title) =>
-      Text(title, style: Theme.of(context).textTheme.titleLarge);
+      Text(title, style: Theme.of(context).textTheme.titleMedium);
 
   Widget _heart(Fields row) {
     final favorite = _flag(row, 'favorite');
@@ -935,7 +938,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _section('Encuentra tu destino'),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               TextField(
                 controller: _query,
                 enabled: !_busy,
@@ -978,7 +981,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             ],
           ),
         ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 4),
       _mapView(rows),
       if (_tileError)
         const Text('El mapa puede estar incompleto. Puedes usar coordenadas.'),
@@ -1058,7 +1061,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               ],
             ),
           ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         _section('Destinos favoritos'),
         ..._rows(
           alarms,
@@ -1148,7 +1151,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
           ),
           Text(status, style: Theme.of(context).textTheme.titleSmall),
           Wrap(
-            spacing: 6,
+            spacing: 2,
             children: [
               for (var day = 0; day < _week.length; day++)
                 if ((days & (1 << day)) != 0)
@@ -1431,7 +1434,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         child: SafeArea(
           child: SingleChildScrollView(
             controller: _scroll,
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1469,6 +1472,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
           ? null
           : NavigationBar(
               selectedIndex: tab,
+              height: MediaQuery.textScalerOf(context).scale(12) > 16
+                  ? 76
+                  : null,
               onDestinationSelected: _busy
                   ? null
                   : (value) {
