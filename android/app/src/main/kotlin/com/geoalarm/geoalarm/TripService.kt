@@ -315,7 +315,7 @@ class TripService : Service(), LocationListener {
             queued.remove(alarm.id)
             if (id == null) continue
             claimed.add(alarm.id)
-            enterArrival(id, alarm.destination, alarm.sound, alarm.vibration, alarm.id)
+            enterArrival(id, alarm.destination, alarm.sound, alarm.vibration, alarm.id, toneUri = alarm.toneUri)
             return
         }
     }
@@ -326,6 +326,7 @@ class TripService : Service(), LocationListener {
         vibrate: Boolean,
         alarmId: Long? = null,
         gps: String = "waiting",
+        toneUri: String? = null,
     ) {
         tripId = id
         destination = target
@@ -343,7 +344,7 @@ class TripService : Service(), LocationListener {
             MonitoringLog.record(this, "arrival_notification_error")
             android.util.Log.e(TAG, "No se pudo publicar la llegada", it)
         }
-        val playback = AlertPlayback.start(this, "arrival:$id", sound, vibrate)
+        val playback = AlertPlayback.start(this, "arrival:$id", sound, vibrate, toneUri)
         MonitoringLog.record(this, "alert sound=$sound playing=${playback["playing"]} vibration=$vibrate requested=${playback["vibrationRequested"]} volume=${playback["alarmVolume"]}")
     }
 
