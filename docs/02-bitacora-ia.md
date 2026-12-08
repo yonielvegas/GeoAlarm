@@ -52,3 +52,7 @@ Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio i
 - Rol UX/UI. Se aisló el historial de llegadas y su mapa de consulta.
 - Se acordó reservar la versión 4 para `triggeredAt` e integrar el paso correspondiente después de la migración v3 de #12. Los eventos anteriores conservan su instantánea y muestran cuándo la fecha y la hora de activación son desconocidas.
 - Verificacion local con Flutter 3.50.2: 22 pruebas Flutter superadas. Gradle compilo las pruebas instrumentadas de Android en modo offline; queda pendiente ejecutarlas en un dispositivo.
+
+- Integración local con #6 (`71adc8d`). El formulario guarda ambos campos mediante el contrato de confirmación de SQLite.
+- Flutter 3.50.2: 22 pruebas focalizadas de widget y geocerca aprobadas. `flutter analyze --no-pub` sin hallazgos. Gradle compiló los APK de depuración de la app y de instrumentación con las herramientas instaladas.
+- Las pruebas Android cubren el fallback ante una URI inaccesible y la persistencia independiente de dos tonos tras migrar desde SQLite v2. Su ejecución requiere un dispositivo Android. Queda pendiente validar la llegada con la pantalla apagada y música en un teléfono físico.
