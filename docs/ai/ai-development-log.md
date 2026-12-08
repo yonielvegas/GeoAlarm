@@ -109,3 +109,10 @@ Cada instrucción incluyó el texto oficial de su issue, la ruta de su worktree,
 Lovelace recibió los SHA de cada incremento para revisar los cambios por issue. Detectó el centrado tras guardar (#6), el arranque con GPS apagado y la llegada pendiente (#7), la revalidación de la cola (#8) y la preparación del audio fuera del hilo principal (#12). Se devolvieron los hallazgos a los implementadores. Euler preparó el protocolo de regresión y el emulador compartido. Hegel actualizó el protocolo HONOR y las especificaciones en cb43d73, PR #5.
 
 Codex orquestó con Git, GitHub MCP, Flutter, Dart, Gradle y ADB. La candidata test/geoalarm-0.3.0 integra los ocho PR sin alterar main. Una candidata preliminar con #6, #7 y #9 pasó 22/22 pruebas Flutter. En la primera candidata completa, el análisis detectó tres imports de Material en historial y pruebas, enviados al agente UX para corregirlos en sus ramas. Las revisiones, publicaciones y pruebas físicas se registran de forma independiente. No se midió ahorro de tiempo ni se recibió aprobación humana de 0.3.0.
+
+
+## Cierre técnico 0.3.0
+
+Codex integró los ocho incrementos en test/geoalarm-0.3.0, commit 8cc8da8. Corrigió los conflictos de TripService, el traspaso GPS y las pruebas del editor junto con los implementadores. La preparación asíncrona del tono se publicó en el PR #18 y la migración combinada en el PR #17. Se conservó la trazabilidad de #6–#13 en los PR #14–#21.
+
+Formato, análisis, 24 pruebas Flutter con cobertura, 22 pruebas instrumentadas en Android 16 y CI candidata 48119896020 aprobados. El APK release 0.3.0+5 se copió como GeoAlarm-Android.apk. Paquete y certificado verificados contra 0.2.2+4. SHA-256 EABDB32C777B05671A30EB26623B2DBB1AC4CF881291F043900948370D09FE13. Ni el emulador ni los tests acreditan el funcionamiento físico en el HONOR. Se mantienen abiertas las issues y la integración a main queda para aprobación humana.
