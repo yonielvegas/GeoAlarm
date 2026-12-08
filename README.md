@@ -2,11 +2,13 @@
 
 GeoAlarm es una app Android de la Universidad Tecnológica de Panamá, FISC, Tópicos Especiales II, 1GS-242. Avisa al pasajero cuando una posición GPS válida entra en el radio configurado alrededor de su destino.
 
-Elige un destino en el mapa, confirma una sugerencia de Panamá o ingresa coordenadas. Configura un radio de 100 m a 5 km, selecciona los días, guarda y activa la alarma en la pestaña Alarmas. El corazón guarda el destino en Inicio. Desde una alarma activa también puedes iniciar un viaje manual.
+Elige un destino en el mapa, confirma una sugerencia de Panamá o ingresa coordenadas. Configura un radio de 100 m a 5 km, selecciona los días, guarda y activa la alarma en la pestaña Alarmas. El corazón guarda el destino en Inicio.
 
 El cálculo de geocerca se ejecuta en el servicio Android. Con GPS vigente mantiene la evaluación sin Internet. El mapa y la búsqueda dependen de sus proveedores. Alarmas, destinos favoritos, historial y preferencias se guardan en SQLite en el dispositivo. La simulación aparece identificada como «Sin GPS real».
 
-Las alarmas programadas se reanudan al abrir GeoAlarm. El arranque automático tras reiniciar requiere ubicación en segundo plano. Consulta [alarmas semanales y límites de Android](docs/specs/alarmas-semanales.md).
+Las alarmas programadas se reanudan al abrir GeoAlarm. La recuperación sin abrir la app está en validación para 0.3.0 y depende de los permisos y las restricciones de Android y MagicOS. Consulta [alarmas semanales](docs/specs/alarmas-semanales.md) y el [protocolo HONOR](docs/testing/test-plan.md#protocolo-030-en-honor-magic5-lite).
+
+El [alcance 0.3.0](docs/specs/acceptance-criteria.md#criterios-030-pendientes) incluye persistencia, monitoreo, ubicación en vivo, controles compactos, tonos por alarma e historial de llegadas. Su aceptación está pendiente.
 
 ## Ejecutar
 

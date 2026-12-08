@@ -1,6 +1,6 @@
 # Modelo de datos
 
-SQLite local `geoalarm.db`, versión 1. La implementación reside en `TripStore.kt`.
+Esquema original de SQLite local `geoalarm.db`, versión 1. La implementación reside en `TripStore.kt`.
 
 | Tabla | Campos |
 |---|---|
@@ -19,3 +19,9 @@ alarms guarda la etiqueta del destino, estado habilitado, máscara semanal, favo
 
 
 En 0.2.1 el reclamo en alarm_claims se interpreta como enclavamiento de presencia por alarma. La fecha de la fila conserva el contexto de creación; el cambio de fecha por sí solo no rearma. La salida confirmada elimina el reclamo. No se descarta historial ni se modifica la identidad de las alarmas existentes.
+
+## Migraciones previstas para 0.3.0
+
+- **v2 → v3 ([#12](https://github.com/yonielvegas/GeoAlarm/issues/12)).** Añadir `toneUri` y `toneTitle` de texto anulable a `alarms`. El valor nulo representa el tono GeoAlarm para registros anteriores. Mantener acceso al recurso mediante permiso persistente cuando proceda o copia privada. Si el recurso deja de estar disponible, reproducir el tono GeoAlarm.
+- **v3 → v4 ([#13](https://github.com/yonielvegas/GeoAlarm/issues/13)).** Añadir `triggeredAt` anulable a `history`, en milisegundos Unix. Registrar el instante del disparo real junto al nombre, coordenadas y radio originales. Conservar eventos anteriores con hora de activación desconocida y presentarlos como tales si son llegadas reales. Conservar datos legacy y excluir simulaciones y cancelaciones de la consulta de llegadas.
+- **Integración ([#6](https://github.com/yonielvegas/GeoAlarm/issues/6)).** Crear y editar en una transacción preservando ID y campos de tono. Verificar creación limpia y salto directo de v2 al esquema final con datos existentes. Versiones y migraciones pendientes de validación en el candidato.

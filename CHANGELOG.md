@@ -1,5 +1,11 @@
 # Registro de cambios
 
+## 0.3.0 · Alcance pendiente de validación
+
+- Guardado y edición verificables, recuperación tras reinicio y continuidad del monitoreo con pantalla apagada ([#6](https://github.com/yonielvegas/GeoAlarm/issues/6), [#7](https://github.com/yonielvegas/GeoAlarm/issues/7), [#8](https://github.com/yonielvegas/GeoAlarm/issues/8)).
+- Marcador GPS continuo, interfaz azul compacta y controles accesibles de Inicio ([#9](https://github.com/yonielvegas/GeoAlarm/issues/9), [#10](https://github.com/yonielvegas/GeoAlarm/issues/10), [#11](https://github.com/yonielvegas/GeoAlarm/issues/11)).
+- Tonos por alarma e historial compacto de llegadas reales ([#12](https://github.com/yonielvegas/GeoAlarm/issues/12), [#13](https://github.com/yonielvegas/GeoAlarm/issues/13)).
+
 ## 0.2.1
 
 - Simulación y «Probar alarma» usan la misma reproducción nativa en bucle que las llegadas reales.

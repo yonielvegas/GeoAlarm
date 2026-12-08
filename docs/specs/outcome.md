@@ -10,3 +10,9 @@ GeoAlarm busca reducir los casos en que un pasajero del transporte público se p
 | El pasajero controla el monitoreo y el aviso | Cancelar antes del cruce o detener la alerta tras el disparo. |
 
 La simulación demuestra las transiciones con posiciones sintéticas. La evidencia GPS, de alerta física y de utilidad para el pasajero se obtiene mediante el [plan de pruebas](../testing/test-plan.md).
+
+## Outcome de 0.3.0
+
+El pasajero puede preparar varias alarmas semanales y confiar en que cada edición queda guardada. Con GPS válido y permisos adecuados, debe poder distinguir el aviso de cada destino aunque lleve el teléfono bloqueado y esté escuchando música. Inicio permite orientarse sin perder el destino seleccionado. Historial permite consultar dónde y cuándo sonó una alarma real.
+
+La aceptación requiere observar y medir avisos y continuidad en el HONOR con el APK candidato. El [protocolo físico](../testing/test-plan.md#protocolo-030-en-honor-magic5-lite) cubre reinicio, reentrada y condiciones del dispositivo. Los [criterios 0.3.0](acceptance-criteria.md#criterios-030-pendientes) describen la evidencia pendiente.

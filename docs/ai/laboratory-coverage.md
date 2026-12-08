@@ -22,3 +22,12 @@ El analista revisó el texto de las 16 guías Word. Se encuentran en la carpeta 
 | 16 | Colaboración multiagente, MCP, CI y artefacto | Constan delegación, consulta MCP y workflow escrito. Quedan pendientes PR, checks ejecutados y APK. |
 
 [Agentes](agents.md) · [Matriz académica](academic-compliance.md)
+
+## Trazabilidad en 0.3.0
+
+| Laboratorios | Evidencia y alcance |
+|---|---|
+| 3, 6 | Diff documental multiarchivo con citas de Android Developers y HONOR en el [plan](../testing/test-plan.md#fuentes-oficiales). La consulta de fuentes documentales aporta evidencia al proyecto. La ejecución de un flujo RAG sigue sin constar. |
+| 7, 8 | Consulta real de las ocho incidencias [#6](https://github.com/yonielvegas/GeoAlarm/issues/6)–[#13](https://github.com/yonielvegas/GeoAlarm/issues/13) y sus comentarios con GitHub MCP. Las observaciones se incorporaron a contratos y criterios. MCP Inspector sigue sin evidencia. |
+| 10, 12, 16 | Rama documental y [PR #5](https://github.com/yonielvegas/GeoAlarm/pull/5) con trazabilidad respecto a las asignaciones de implementación. Checks, revisión y APK del candidato pendientes de evidencia consolidada. |
+| 13, 15 | [Criterios por incidencia](../specs/acceptance-criteria.md#criterios-030-pendientes) enlazan diseño y métodos de prueba. GPS ausente, recuperación y hora histórica desconocida tienen estados explícitos en las especificaciones. Pendiente contrastarlos con resultados del candidato. |

@@ -16,3 +16,13 @@ El motor Dart distingue `idle`, `monitoring`, `triggered`, `completed` y `cancel
 Cada acción de notificación valida el identificador y la fase del viaje. Una cancelación atrasada conserva la alerta de llegada. Si SQLite falla durante el disparo, el servicio conserva la alerta en memoria y muestra el error de almacenamiento. Detener la alerta libera los recursos aunque el historial falle. Una interrupción con el viaje activo puede quedar registrada como cancelación al reconciliar SQLite.
 
 La programación 0.2 añade elegibilidad por fecha local, pausa por hoy y reclamo transaccional de cada llegada. Véanse las [reglas semanales](alarmas-semanales.md).
+
+## Diseño 0.3.0 · Pendiente de verificación
+
+| Issue | Regla |
+|---|---|
+| [#6](https://github.com/yonielvegas/GeoAlarm/issues/6) | Seleccionar el destino, completar nombre, coordenadas, radio, días, sonido y vibración, y validar antes de guardar. Una edición conserva el ID. Un fallo conserva el borrador, comunica la causa y evita publicar un éxito prematuro. |
+| [#7](https://github.com/yonielvegas/GeoAlarm/issues/7), [#8](https://github.com/yonielvegas/GeoAlarm/issues/8) | Al recuperar, evaluar día local, estado habilitado y pausa. El estado debe indicar si el servicio arrancó, si tiene una muestra válida o qué acción requiere. La detención forzada queda fuera de la recuperación ofrecida. |
+| [#8](https://github.com/yonielvegas/GeoAlarm/issues/8) | Deduplicar entradas con el enclavamiento persistido. Permanecer dentro o confirmar la alerta no rearma la alarma. Salir de forma confirmada permite un nuevo disparo al reentrar si sigue elegible. Detener un aviso permite continuar el seguimiento de otras alarmas. |
+| [#9](https://github.com/yonielvegas/GeoAlarm/issues/9), [#11](https://github.com/yonielvegas/GeoAlarm/issues/11) | «Mi ubicación» centra y activa el seguimiento de cámara. Un gesto manual cancela el seguimiento de cámara y el marcador sigue recibiendo posiciones. Se conserva el destino. Guardar exige configuración válida y el corazón refleja el favorito persistido. |
+| [#12](https://github.com/yonielvegas/GeoAlarm/issues/12), [#13](https://github.com/yonielvegas/GeoAlarm/issues/13) | Reproducir el tono de la alarma o el predeterminado si el recurso falla. La vibración es independiente. Historial muestra llegadas reales en orden descendente por fecha local, con instantánea inmutable del evento. Las simulaciones y cancelaciones se excluyen de la vista. |

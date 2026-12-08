@@ -31,3 +31,15 @@ Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `c
 - monitoringStatus devuelve running, ready, location, gps, notifications y background. openNotificationSettings y openBackgroundSettings abren los ajustes de Android correspondientes.
 - settings guarda arrivalNotification. El canal de llegada es independiente del aviso persistente del servicio.
 - search acepta latitud y longitud opcionales para sesgo local y devuelve address además del nombre y las coordenadas.
+
+## Contratos previstos para 0.3.0
+
+| Incidencia | Contrato de diseño |
+|---|---|
+| [#6](https://github.com/yonielvegas/GeoAlarm/issues/6), [#11](https://github.com/yonielvegas/GeoAlarm/issues/11) | Guardar recibe la configuración completa y el ID existente al editar. Devuelve el ID de una escritura confirmada o un error recuperable por el formulario. La confirmación actualiza las vistas y el monitor. |
+| [#7](https://github.com/yonielvegas/GeoAlarm/issues/7), [#8](https://github.com/yonielvegas/GeoAlarm/issues/8) | El estado de monitoreo distingue inicio del servicio, recepción de GPS válido, causa de bloqueo y acción disponible. El diagnóstico incluye permisos, último GPS válido, precisión, alarmas elegibles y los ajustes de batería que el sistema permita consultar. Prever exportación local y acotada sin coordenadas innecesarias. |
+| [#9](https://github.com/yonielvegas/GeoAlarm/issues/9) | La UI consume un flujo cancelable de posición vigente y precisión en metros. Debe poder representar permisos denegados, GPS desactivado, muestras obsoletas y tiempos de espera. |
+| [#12](https://github.com/yonielvegas/GeoAlarm/issues/12) | El mapa de alarma añade `toneUri` y `toneTitle` anulables. El puente permite elegir un tono Android o archivo con el selector del sistema, probarlo y detener la previsualización sin silenciar una llegada real. |
+| [#13](https://github.com/yonielvegas/GeoAlarm/issues/13) | La lectura histórica para la UI devuelve llegadas reales con nombre, coordenadas, radio y `triggeredAt` anulable. Flutter usa la hora local para presentar fecha y hora. La simulación deja de usar el contrato anterior de escritura histórica. |
+
+Los nombres y formas de las operaciones nuevas se confirmarán contra el puente del candidato integrado.
