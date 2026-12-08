@@ -76,3 +76,18 @@ Gradle connectedDebugAndroidTest en Android 16 ejecutó tres casos de SQLite con
 ## 2026-12-08T11:11:04.0802990-05:00 · Persistencia de la supervisión 0.2.2
 
 El director confirmó sonido y vibración de la simulación en teléfono físico. Se conservó el reproductor y la UI. Codex revisó TripService y AlarmBootReceiver, aisló la publicación a Flutter, ajustó la entrega GPS y vinculó un bloqueo parcial de CPU al ciclo del proveedor. Se usaron Flutter, Gradle, ADB, Git y GitHub REST. Regresión Android: 5 casos instrumentados aprobados sobre desconexión de Flutter, calendario, pausas y persistencia. Prueba de servicio: Se instaló y abrió el APK final en Android 16. System UI dejó de responder y ADB perdió el emulador antes de completar el recorrido. El reintento también perdió ADB. Pantalla apagada, retirada de recientes y reinicio permanecen sin comprobación en 0.2.2. El APK firmado conserva el certificado y tiene SHA-256 01cbaf92bfef331a9b9827da597c6dfa765c8f3b2c871b733527a75964c19cce. Trazabilidad en issues #2 y #3 y PR #4 y #5.
+
+## 2026-12-08T12:02:30.3029459-05:00 · Backlog 0.3.0
+
+GitHub MCP devolvió el texto y los criterios de #6 a #13. Git confirmó main en e0c7e41 y la base funcional del PR #4 en b770912. El PR #5 sigue apilado sobre la rama de Android. Codex creó ocho worktrees independientes a partir de esa base.
+
+| Rol | Agente | Alcance de la delegación |
+|---|---|---|
+| Persistencia | Meitner | #6, guardado verificable y edición con el mismo ID |
+| Android | Pascal | #7 y luego #8, recuperación y diagnóstico |
+| Flutter | Sagan | #9, ubicación continua y cámara |
+| UX/UI | Ohm | #10, #11 y #13, con un worktree por issue |
+| Android/audio | Volta | #12, selector, reproducción y migración |
+| QA | Euler | Matriz de regresión y validación integrada |
+
+Cada instrucción incluyó el texto oficial de su issue, la ruta de su worktree, pruebas focalizadas, el prefijo de commit y el requisito de coordinar el emulador compartido. GitHub MCP registró el inicio en cada issue. Esta entrada registra delegaciones iniciadas. Los resultados se añadirán tras la ejecución.
