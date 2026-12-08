@@ -253,7 +253,20 @@ class TripService : Service(), LocationListener {
                 notifications.notify(ARRIVAL_NOTICE, notification(true))
             }
         }.onFailure { android.util.Log.e(TAG, "No se pudo publicar la llegada", it) }
-        AlertPlayback.start(this, "arrival:$id", sound, vibrate, toneUri)
+        val token = "arrival:$id"
+        AlertPlayback.start(this, token, sound, vibrate, toneUri) {
+            if (phase == "triggered" && tripId == id) {
+                val audio = AlertPlayback.status(token)
+                TripSession.publish(TripSession.snapshot + ("alertAudio" to audio))
+                if (audio?.get("audioState") in setOf("focusDelayed", "focusDenied", "playing", "failed")) {
+                    runCatching {
+                        if (store.settings()["arrivalNotification"] != false) {
+                            notifications.notify(ARRIVAL_NOTICE, notification(true))
+                        }
+                    }.onFailure { android.util.Log.w(TAG, "No se pudo actualizar el estado del audio", it) }
+                }
+            }
+        }
     }
 
     override fun onProviderDisabled(provider: String) {
@@ -310,6 +323,7 @@ class TripService : Service(), LocationListener {
         TripSession.publish(mapOf(
             "phase" to phase, "gps" to status, "name" to target?.name, "id" to tripId, "alarmId" to alarmId,
             "monitoring" to TripSession.monitoring,
+            "alertAudio" to tripId?.takeIf { phase == "triggered" }?.let { AlertPlayback.status("arrival:$it") },
             "destination" to target?.let {
                 mapOf("latitude" to it.latitude, "longitude" to it.longitude, "radius" to it.radius)
             },
@@ -326,7 +340,12 @@ class TripService : Service(), LocationListener {
             .setSmallIcon(R.drawable.geoalarm_status)
             .setContentTitle(if (arrival) "Destino cercano" else "Monitoreo GeoAlarm")
             .setContentText(when {
-                arrival -> "Detén la alarma al llegar."
+                arrival -> when (tripId?.let { AlertPlayback.status("arrival:$it") }?.get("audioState")) {
+                    "focusDelayed" -> "Esperando que Android permita reproducir el tono."
+                    "focusDenied" -> "Android no concedió el foco de audio. Puedes detener la alarma aquí."
+                    "failed" -> "No se pudo reproducir el tono. Puedes detener la alarma aquí."
+                    else -> "Detén la alarma al llegar."
+                }
                 phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
                 else -> "Alarmas programadas"
             })

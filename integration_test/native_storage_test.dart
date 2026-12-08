@@ -126,22 +126,62 @@ void main() {
     expect(trip['phase'], 'completed');
   }, skip: !Platform.isAndroid);
 
+  Future<Map<String, Object?>?> alertStatus() =>
+      channel.invokeMapMethod<String, Object?>('alertPlaybackStatus', {
+        'token': 'preview',
+      });
+
+  Future<Map<String, Object?>?> waitForAlert() async {
+    for (var attempt = 0; attempt < 80; attempt++) {
+      final status = await alertStatus();
+      if (!const {
+        'preparing',
+        'focusDelayed',
+      }.contains(status?['audioState'])) {
+        return status;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    fail('El tono no alcanzó un estado final.');
+  }
+
   testWidgets('Un tono inaccesible reproduce GeoAlarm sin vibrar', (_) async {
     try {
-      final result = await channel.invokeMapMethod<String, Object?>(
-        'startAlertPreview',
-        {
-          'sound': true,
-          'vibration': false,
-          'toneUri': 'content://com.geoalarm.missing/no-audio',
-        },
-      );
-      expect(result?['fallback'], isTrue);
-      expect(result?['playing'], isTrue);
+      final result = await channel
+          .invokeMapMethod<String, Object?>('startAlertPreview', {
+            'sound': true,
+            'vibration': false,
+            'toneUri': 'content://com.geoalarm.missing/no-audio',
+          });
+      expect(result?['audioState'], anyOf('preparing', 'focusDelayed'));
       expect(result?['vibrationRequested'], isFalse);
+      final ready = await waitForAlert();
+      expect(ready?['fallback'], isTrue);
+      expect(ready?['playing'], isTrue);
     } finally {
       await channel.invokeMethod<void>('stopAlertPreview');
     }
+  }, skip: !Platform.isAndroid);
+
+  testWidgets('Detener invalida la apertura y cualquier fallback pendiente', (
+    _,
+  ) async {
+    try {
+      final pending = await channel
+          .invokeMapMethod<String, Object?>('startAlertPreview', {
+            'sound': true,
+            'vibration': true,
+            'toneUri': 'content://com.geoalarm.missing/cancelled',
+          });
+      expect(pending?['audioState'], anyOf('preparing', 'focusDelayed'));
+      expect(pending?['playing'], isFalse);
+      expect(pending?['vibrationEnabled'], isTrue);
+    } finally {
+      await channel.invokeMethod<void>('stopAlertPreview');
+    }
+    expect(await alertStatus(), isNull);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await alertStatus(), isNull);
   }, skip: !Platform.isAndroid);
 
   testWidgets('La prueba nativa inicia MediaPlayer y conserva el historial', (
@@ -153,8 +193,9 @@ void main() {
         'startAlertPreview',
         {'sound': true, 'vibration': false},
       );
-      expect(result?['playing'], isTrue);
+      expect(result?['audioState'], anyOf('preparing', 'focusDelayed'));
       expect(result?['alarmVolume'], isA<int>());
+      expect((await waitForAlert())?['playing'], isTrue);
     } finally {
       await channel.invokeMethod<void>('stopAlertPreview');
     }

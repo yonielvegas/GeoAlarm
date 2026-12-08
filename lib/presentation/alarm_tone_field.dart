@@ -21,14 +21,16 @@ class AlarmToneField extends StatefulWidget {
 
 class _AlarmToneFieldState extends State<AlarmToneField> {
   bool _busy = false;
-  bool _playing = false;
   bool _previewRequested = false;
+  StreamSubscription<Fields>? _audio;
+  String? _audioNote;
 
   Future<void> _stop() async {
-    if (!_previewRequested) return;
-    await Native.send('stopTonePreview');
+    final requested = _previewRequested;
     _previewRequested = false;
-    _playing = false;
+    _audioNote = null;
+    unawaited(_audio?.cancel());
+    if (requested) await Native.send('stopTonePreview');
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -64,26 +66,37 @@ class _AlarmToneFieldState extends State<AlarmToneField> {
   });
 
   Future<void> _togglePreview() => _run(() async {
-    if (_playing) {
+    if (_previewRequested) {
       await _stop();
       return;
     }
     _previewRequested = true;
-    final status = await Native.send('startTonePreview', {
-      'toneUri': widget.value['toneUri'],
-    });
-    if (!mounted) return;
-    _playing = status is Map && status['playing'] == true;
-    if (!_playing) {
-      _message('No se pudo reproducir el tono.');
-    } else if (status is Map && status['fallback'] == true) {
-      _message('Audio inaccesible. Se está reproduciendo el tono de GeoAlarm.');
+    try {
+      final status = await Native.send('startTonePreview', {
+        'toneUri': widget.value['toneUri'],
+      });
+      if (!mounted) return;
+      _audio = Native.alertStates('tone', status).listen(
+        (state) {
+          if (!mounted || !_previewRequested) return;
+          setState(() {
+            _previewRequested = alertCanPlay(state);
+            _audioNote = alertAudioMessage(state);
+          });
+        },
+        onError: (Object _) {
+          if (mounted) _message('No se pudo consultar el estado del audio.');
+        },
+      );
+    } catch (_) {
+      _previewRequested = false;
+      rethrow;
     }
   });
 
   @override
   void dispose() {
-    if (_previewRequested) unawaited(_stop().catchError((Object _) {}));
+    unawaited(_stop().catchError((Object _) {}));
     super.dispose();
   }
 
@@ -91,12 +104,19 @@ class _AlarmToneFieldState extends State<AlarmToneField> {
   Widget build(BuildContext context) => ListTile(
     contentPadding: EdgeInsets.zero,
     title: const Text('Tono de alarma'),
-    subtitle: Text(widget.value['toneTitle'] as String? ?? 'Tono de GeoAlarm'),
+    subtitle: Text(
+      [
+        widget.value['toneTitle'] as String? ?? 'Tono de GeoAlarm',
+        ?_audioNote,
+      ].join('\n'),
+    ),
     trailing: Wrap(
       children: [
         IconButton(
-          tooltip: _playing ? 'Detener previsualización' : 'Previsualizar tono',
-          icon: Icon(_playing ? Icons.stop : Icons.play_arrow),
+          tooltip: _previewRequested
+              ? 'Detener previsualización'
+              : 'Previsualizar tono',
+          icon: Icon(_previewRequested ? Icons.stop : Icons.play_arrow),
           onPressed: _busy ? null : _togglePreview,
         ),
         PopupMenuButton<String>(

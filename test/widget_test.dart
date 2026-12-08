@@ -240,6 +240,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(800, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final calls = <String>[];
+    var focusState = 'focusDelayed';
     const channel = MethodChannel('geoalarm/native');
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
@@ -249,11 +250,12 @@ void main() {
         'settings' || 'snapshot' || 'monitoringStatus' => <String, Object?>{},
         'startAlertPreview' => {
           'soundEnabled': true,
-          'playing': true,
+          'audioState': 'focusDelayed',
           'alarmVolume': 4,
           'vibrationEnabled': true,
           'vibrationRequested': true,
         },
+        'alertPlaybackStatus' => {'audioState': focusState},
         'stopAlertPreview' => null,
         _ => throw MissingPluginException(call.method),
       };
@@ -267,6 +269,14 @@ void main() {
     await tester.tap(find.text('Probar alarma'));
     await tester.pumpAndSettle();
     expect(find.text('Prueba de alarma'), findsOneWidget);
+    expect(
+      find.text('Esperando que Android permita reproducir el tono.'),
+      findsOneWidget,
+    );
+    focusState = 'focusDenied';
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.text('Android no concedió el foco de audio.'), findsOneWidget);
     await tester.tap(find.text('Detener alarma'));
     await tester.pumpAndSettle();
     expect(calls.where((name) => name.endsWith('AlertPreview')), [
