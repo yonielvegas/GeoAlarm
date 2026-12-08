@@ -629,8 +629,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _events?.cancel();
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
-        Native.send('stopAlertPreview')
-            .then<void>((_) {}, onError: (Object _) {}),
+        Native.send(
+          'stopAlertPreview',
+        ).then<void>((_) {}, onError: (Object _) {}),
       );
     }
     _timer?.cancel();
