@@ -21,31 +21,99 @@ void main() {
     return [for (final row in result!) Map<Object?, Object?>.from(row as Map)];
   }
 
-  for (final kind in ['alarms', 'favorites']) {
-    testWidgets('SQLite guarda, actualiza y elimina en $kind', (_) async {
-      final id = await channel.invokeMethod<int>('save', {
-        'kind': kind,
+  testWidgets('SQLite guarda, actualiza y elimina favoritos', (_) async {
+    final id = await channel.invokeMethod<int>('save', {
+      'kind': 'favorites',
+      ...destination,
+    });
+    try {
+      final saved = (await rows(
+        'favorites',
+      )).singleWhere((row) => row['id'] == id);
+      expect(saved['radius'], 750);
+      await channel.invokeMethod<int>('save', {
+        'kind': 'favorites',
         ...destination,
+        'id': id,
+        'radius': 5000.0,
       });
-      try {
-        final saved = (await rows(kind)).singleWhere((row) => row['id'] == id);
-        expect(saved['radius'], 750);
-        await channel.invokeMethod<int>('save', {
-          'kind': kind,
+      expect(
+        (await rows(
+          'favorites',
+        )).singleWhere((row) => row['id'] == id)['radius'],
+        5000,
+      );
+    } finally {
+      await channel.invokeMethod<void>('delete', {
+        'kind': 'favorites',
+        'id': id,
+      });
+    }
+    expect((await rows('favorites')).any((row) => row['id'] == id), isFalse);
+  }, skip: !Platform.isAndroid);
+
+  testWidgets('El bridge confirma cinco alarmas y edita el mismo ID', (
+    _,
+  ) async {
+    final ids = <int>[];
+    try {
+      for (var i = 0; i < 5; i++) {
+        final fields = {
           ...destination,
-          'id': id,
-          'radius': 5000.0,
+          'name': 'Destino $i',
+          'radius': 300.0 + 100 * i,
+          'days': 1 << i,
+          'sound': i.isEven,
+          'vibration': i.isOdd,
+        };
+        final saved = await channel.invokeMapMethod<String, Object?>('save', {
+          'kind': 'alarms',
+          ...fields,
         });
-        expect(
-          (await rows(kind)).singleWhere((row) => row['id'] == id)['radius'],
-          5000,
-        );
-      } finally {
-        await channel.invokeMethod<void>('delete', {'kind': kind, 'id': id});
+        ids.add(saved!['id'] as int);
+        expect(saved, containsPair('enabled', false));
+        for (final entry in fields.entries) {
+          expect(saved, containsPair(entry.key, entry.value));
+        }
       }
-      expect((await rows(kind)).any((row) => row['id'] == id), isFalse);
-    }, skip: !Platform.isAndroid);
-  }
+      expect(ids.toSet(), hasLength(5));
+      final edited = await channel.invokeMapMethod<String, Object?>('save', {
+        'kind': 'alarms',
+        ...destination,
+        'id': ids.first,
+        'name': 'Destino editado',
+        'radius': 900.0,
+        'days': 65,
+      });
+      expect(edited, containsPair('id', ids.first));
+      expect(edited, containsPair('name', 'Destino editado'));
+      expect(edited, containsPair('radius', 900.0));
+      expect(edited, containsPair('days', 65));
+
+      final favorite = await channel.invokeMapMethod<String, Object?>('save', {
+        'kind': 'alarms',
+        'id': ids.first,
+        'favorite': true,
+      });
+      expect(favorite, {
+        ...edited!,
+        'favorite': true,
+        'updatedAt': favorite!['updatedAt'],
+      });
+      final alarms = (await rows(
+        'alarms',
+      )).where((row) => ids.contains(row['id']));
+      expect(alarms, hasLength(5));
+      expect(alarms.singleWhere((row) => row['id'] == ids.first), favorite);
+    } finally {
+      for (final id in ids) {
+        await channel.invokeMethod<void>('delete', {
+          'kind': 'alarms',
+          'id': id,
+        });
+      }
+    }
+  }, skip: !Platform.isAndroid);
 
   testWidgets('SQLite registra el cierre simulado en el historial', (_) async {
     final id = await channel.invokeMethod<int>('save', {
@@ -56,6 +124,24 @@ void main() {
     final trip = (await rows('history')).singleWhere((row) => row['id'] == id);
     expect(trip['simulated'], isTrue);
     expect(trip['phase'], 'completed');
+  }, skip: !Platform.isAndroid);
+
+  testWidgets('Un tono inaccesible reproduce GeoAlarm sin vibrar', (_) async {
+    try {
+      final result = await channel.invokeMapMethod<String, Object?>(
+        'startAlertPreview',
+        {
+          'sound': true,
+          'vibration': false,
+          'toneUri': 'content://com.geoalarm.missing/no-audio',
+        },
+      );
+      expect(result?['fallback'], isTrue);
+      expect(result?['playing'], isTrue);
+      expect(result?['vibrationRequested'], isFalse);
+    } finally {
+      await channel.invokeMethod<void>('stopAlertPreview');
+    }
   }, skip: !Platform.isAndroid);
 
   testWidgets('La prueba nativa inicia MediaPlayer y conserva el historial', (

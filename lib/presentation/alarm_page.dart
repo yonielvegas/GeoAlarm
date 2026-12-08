@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/geofence.dart';
+import 'alarm_tone_field.dart';
 import 'history.dart';
 import 'native.dart';
 
@@ -290,18 +291,20 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
   Future<void> _edit([Fields? item]) async {
     final defaults = ref.read(settingsProvider).valueOrNull;
-    final fields = await showModalBottomSheet<Fields>(
+    final select = _tab == 0;
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (context) => _DestinationForm(initial: item, defaults: defaults),
+      isDismissible: false,
+      enableDrag: false,
+      builder: (context) => _DestinationForm(
+        initial: item,
+        defaults: defaults,
+        onSave: (fields) => _saveAlarm(fields, select: select),
+        errorMessage: _message,
+      ),
     );
-    if (!mounted || fields == null) return;
-    if (item?['id'] != null && _tab == 1) {
-      await _saveAlarm(fields, select: false);
-    } else {
-      _select(fields);
-    }
   }
 
   bool _flag(Fields row, String key) => row[key] == true || row[key] == 1;
@@ -309,8 +312,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   String _label(Fields row) =>
       row['destinationLabel']?.toString() ?? _name(row);
 
-  Future<void> _saveAlarm(Fields alarm, {bool select = true}) => _run(() async {
-    final defaults = ref.read(settingsProvider).valueOrNull;
+  Future<void> _saveAlarm(Fields alarm, {required bool select}) async {
     final payload = <String, Object?>{
       for (final key in const [
         'id',
@@ -323,42 +325,62 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         'favorite',
         'sound',
         'vibration',
+        'toneUri',
+        'toneTitle',
       ])
         if (alarm.containsKey(key)) key: alarm[key],
       'kind': 'alarms',
-      if (alarm['id'] == null && !alarm.containsKey('sound'))
-        'sound': defaults?['sound'] != false,
-      if (alarm['id'] == null && !alarm.containsKey('vibration'))
-        'vibration': defaults?['vibration'] != false,
     };
     final result = await Native.send('save', payload);
+    if (result is! Map ||
+        result['id'] is! int ||
+        (result['id'] as int) <= 0 ||
+        (alarm['id'] != null && result['id'] != alarm['id']) ||
+        result['name'] is! String ||
+        result['radius'] is! num ||
+        _point(Map<String, Object?>.from(result)) == null) {
+      throw PlatformException(
+        code: 'save_unconfirmed',
+        message: 'Android no pudo confirmar el guardado.',
+      );
+    }
+    final saved = Map<String, Object?>.from(result);
+    final monitorSyncFailed = saved.remove('monitorSyncFailed') == true;
     if (!mounted) return;
-    final id = result is Map ? result['id'] : result;
-    final saved = {
-      ...alarm,
-      if (result is Map) ...Map<String, Object?>.from(result),
-      'id': id ?? alarm['id'],
-    };
     setState(() {
-      if (select || _draft?['id'] == saved['id']) _draft = saved;
+      _error = null;
+      if (_draft case final draft?
+          when !alarm.containsKey('name') && draft['id'] == saved['id']) {
+        _draft = {...draft, 'favorite': saved['favorite']};
+      } else if (select || _draft?['id'] == saved['id']) {
+        _draft = saved;
+      }
       if (!select) _highlightedAlarm = saved['id'];
     });
     _refreshSchedule();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          _flag(saved, 'favorite')
+          monitorSyncFailed
+              ? 'Alarma guardada. No se pudo actualizar el monitoreo.'
+              : _flag(saved, 'favorite')
               ? 'Alarma guardada en tus favoritos'
               : 'Alarma guardada',
         ),
       ),
     );
-  });
+  }
 
-  Future<void> _favorite(Fields row) => _saveAlarm({
-    ...row,
-    'favorite': !_flag(row, 'favorite'),
-  }, select: identical(row, _draft));
+  Future<void> _favorite(Fields row) {
+    final favorite = !_flag(row, 'favorite');
+    if (row['id'] == null) return _edit({...row, 'favorite': favorite});
+    return _run(
+      () => _saveAlarm({
+        'id': row['id'],
+        'favorite': favorite,
+      }, select: identical(row, _draft)),
+    );
+  }
 
   void _openAlarm(Fields row) {
     setState(() {
@@ -521,6 +543,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       final status = await Native.send('startAlertPreview', {
         if (draft['sound'] is bool) 'sound': draft['sound'],
         if (draft['vibration'] is bool) 'vibration': draft['vibration'],
+        'toneUri': draft['toneUri'],
       });
       if (mounted && _simulating) {
         setState(() => _previewStatus = _alertStatus(status));
@@ -582,19 +605,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       }
       _simulationFinished = true;
     });
-    final alarm = simulation.alarm;
-    await _run(() async {
-      if (arrived) await Native.send('stopAlertPreview');
-      await Native.send('save', {
-        'kind': 'history',
-        'phase': arrived ? 'completed' : 'cancelled',
-        'name': alarm.name,
-        'latitude': alarm.destination.latitude,
-        'longitude': alarm.destination.longitude,
-        'radius': alarm.radiusMeters,
+    if (arrived) {
+      await _run(() async {
+        await Native.send('stopAlertPreview');
       });
-      if (mounted) ref.invalidate(libraryProvider('history'));
-    });
+    }
   }
 
   Future<void> _command(String method, [Fields? args]) => _run(() async {
@@ -1033,7 +1048,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   runSpacing: 6,
                   children: [
                     FilledButton.icon(
-                      onPressed: _busy ? null : () => _saveAlarm(draft),
+                      onPressed: _busy ? null : () => _edit(draft),
                       icon: const Icon(Icons.bookmark_add_outlined),
                       label: const Text('Guardar alarma'),
                     ),
@@ -1431,7 +1446,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     leading: Icon(Icons.storage_outlined),
                     title: Text('No se pudo guardar el estado del viaje.'),
                   ),
-                if (_error case final error?)
+                AlarmToneField(
+              value: _tone,
+              onChanged: (value) => setState(() => _tone = value),
+            ),
+            if (_error case final error?)
                   ListTile(
                     title: Text(error),
                     leading: const Icon(Icons.error_outline),
@@ -1501,9 +1520,16 @@ const _weekNames = [
 ];
 
 class _DestinationForm extends StatefulWidget {
-  const _DestinationForm({this.initial, this.defaults});
+  const _DestinationForm({
+    this.initial,
+    this.defaults,
+    required this.onSave,
+    required this.errorMessage,
+  });
   final Fields? initial;
   final Fields? defaults;
+  final Future<void> Function(Fields) onSave;
+  final String Function(Object) errorMessage;
 
   @override
   State<_DestinationForm> createState() => _DestinationFormState();
@@ -1521,6 +1547,10 @@ class _DestinationFormState extends State<_DestinationForm> {
   late bool _vibration =
       (widget.initial?['vibration'] ?? widget.defaults?['vibration']) != false;
   late final _longitude = _controller('longitude');
+  late Fields _tone = {
+    'toneUri': widget.initial?['toneUri'],
+    'toneTitle': widget.initial?['toneTitle'],
+  };
 
   TextEditingController _controller(String key) =>
       TextEditingController(text: widget.initial?[key]?.toString());
@@ -1556,8 +1586,49 @@ class _DestinationFormState extends State<_DestinationForm> {
     super.dispose();
   }
 
+  bool _saving = false;
+  String? _error;
+
+  Future<void> _submit() async {
+    if (_saving || !_form.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final name = _name.text.trim();
+    final label = _label.text.trim();
+    try {
+      await widget.onSave({
+        ...?widget.initial,
+        'name': name,
+        'latitude': _number(_latitude.text)!,
+        'longitude': _number(_longitude.text)!,
+        'radius': _radius,
+        'destinationLabel': label.isEmpty ? name : label,
+        'days': _days,
+        'sound': _sound,
+        'vibration': _vibration,
+        ..._tone,
+      });
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = widget.errorMessage(error);
+        });
+      }
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(absorbing: _saving, child: _buildForm(context)),
+  );
+
+  Widget _buildForm(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(
       20,
       20,
@@ -1632,31 +1703,29 @@ class _DestinationFormState extends State<_DestinationForm> {
               value: _vibration,
               onChanged: (value) => setState(() => _vibration = value),
             ),
+            AlarmToneField(
+              value: _tone,
+              onChanged: (value) => setState(() => _tone = value),
+            ),
+            if (_error case final error?)
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             FilledButton.icon(
               icon: const Icon(Icons.bookmark_add_outlined),
-              onPressed: _days == 0
-                  ? null
-                  : () {
-                      if (!_form.currentState!.validate()) return;
-                      Navigator.pop(context, <String, Object?>{
-                        ...?widget.initial,
-                        'name': _name.text.trim(),
-                        'latitude': _number(_latitude.text)!,
-                        'longitude': _number(_longitude.text)!,
-                        'radius': _radius,
-                        'destinationLabel': _label.text.trim().isEmpty
-                            ? _name.text.trim()
-                            : _label.text.trim(),
-                        'days': _days,
-                        'sound': _sound,
-                        'vibration': _vibration,
-                      });
-                    },
+              onPressed: _saving || _days == 0 ? null : _submit,
               label: Text(
-                widget.initial?['id'] == null
-                    ? 'Aplicar destino'
+                _saving
+                    ? 'Guardando...'
+                    : widget.initial?['id'] == null
+                    ? 'Guardar alarma'
                     : 'Guardar cambios',
               ),
+            ),
+            TextButton(
+              onPressed: _saving ? null : () => Navigator.pop(context),
+              child: const Text('Cancelar'),
             ),
           ],
         ),

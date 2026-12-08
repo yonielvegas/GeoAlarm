@@ -158,6 +158,8 @@ class TripService : Service(), LocationListener {
             } else stopMonitoring()
             return
         }
+        val eligible = store.scheduledAlarms().associateBy { it.id }
+        pruneQueue(eligible)
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startGps()
         else if (phase != "triggered") stopMonitoring("permission")
     }
@@ -190,8 +192,7 @@ class TripService : Service(), LocationListener {
         fix = location
         try {
             val eligible = store.scheduledAlarms().associateBy { it.id }
-            queued.entries.removeAll { (id, alarm) -> eligible[id] != alarm }
-            exitTracker.keep(eligible.keys)
+            pruneQueue(eligible)
             for (alarm in eligible.values) {
                 val radius = alarm.destination.radius
                 val distance = distanceMeters(location, alarm.destination)
@@ -213,6 +214,11 @@ class TripService : Service(), LocationListener {
         }
     }
 
+    private fun pruneQueue(eligible: Map<Long, ScheduledAlarm>) {
+        queued.entries.removeAll { (id, alarm) -> eligible[id] != alarm }
+        exitTracker.keep(eligible.keys)
+    }
+
     private fun dispatchQueued() {
         if (phase != "idle") return
         while (queued.isNotEmpty()) {
@@ -221,7 +227,7 @@ class TripService : Service(), LocationListener {
             queued.remove(alarm.id)
             if (id == null) continue
             claimed.add(alarm.id)
-            enterArrival(id, alarm.destination, alarm.sound, alarm.vibration, alarm.id)
+            enterArrival(id, alarm.destination, alarm.sound, alarm.vibration, alarm.id, toneUri = alarm.toneUri)
             return
         }
     }
@@ -232,6 +238,7 @@ class TripService : Service(), LocationListener {
         vibrate: Boolean,
         alarmId: Long? = null,
         gps: String = "waiting",
+        toneUri: String? = null,
     ) {
         tripId = id
         destination = target
@@ -246,7 +253,7 @@ class TripService : Service(), LocationListener {
                 notifications.notify(ARRIVAL_NOTICE, notification(true))
             }
         }.onFailure { android.util.Log.e(TAG, "No se pudo publicar la llegada", it) }
-        AlertPlayback.start(this, "arrival:$id", sound, vibrate)
+        AlertPlayback.start(this, "arrival:$id", sound, vibrate, toneUri)
     }
 
     override fun onProviderDisabled(provider: String) {

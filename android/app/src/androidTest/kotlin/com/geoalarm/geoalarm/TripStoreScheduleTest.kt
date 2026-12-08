@@ -22,6 +22,56 @@ class TripStoreScheduleTest {
     }
 
     @Test
+    fun fiveConfirmedAlarmsSurviveReopenAndMonitorRejectsAnOutdatedEdit() {
+        val expected = open().use { writer ->
+            val rows = (0..4).map { index ->
+                writer.saveAlarm(null, destination.copy(name = "Parada $index", radius = 300.0 + index * 100), mapOf(
+                    "days" to (1 shl index), "sound" to (index % 2 == 0), "vibration" to (index % 2 != 0),
+                ))
+            }
+            val id = rows.first().getValue("id") as Long
+            writer.setAlarmState(id, "enable")
+            open().use { monitor ->
+                val queued = monitor.scheduledAlarms().single()
+                val edited = writer.saveAlarm(id, destination.copy(name = "Parada editada", radius = 900.0),
+                    mapOf("days" to 65, "sound" to false))
+                assertEquals(id, edited["id"])
+                assertEquals(true, edited["enabled"])
+                assertEquals(65, edited["days"])
+                assertNull(monitor.startScheduled(queued))
+                val current = monitor.scheduledAlarms().single()
+                assertEquals(id, current.id)
+                assertEquals("Parada editada", current.destination.name)
+                assertEquals(900.0, current.destination.radius, 0.0)
+                assertFalse(current.sound)
+                assertNotNull(monitor.startScheduled(current))
+                assertEquals(edited["name"], writer.list("history").single()["name"])
+                rows.drop(1) + edited
+            }
+        }
+        open().use { store ->
+            val persisted = store.list("alarms")
+            assertEquals(5, persisted.size)
+            assertEquals(expected.toSet(), persisted.toSet())
+        }
+    }
+
+    @Test
+    fun missingIdAndInvalidConfigurationDoNotCreateOrAlterAlarms() {
+        open().use { store ->
+            val saved = store.saveAlarm(null, destination, emptyMap<String, Any>())
+            val id = saved.getValue("id") as Long
+            val missing = runCatching { store.saveAlarm(id + 1, destination, emptyMap<String, Any>()) }
+            assertTrue(missing.isFailure)
+            val invalid = runCatching {
+                store.saveAlarm(id, destination.copy(name = "Cambio"), mapOf("days" to 128))
+            }
+            assertTrue(invalid.isFailure)
+            assertEquals(listOf(saved), store.list("alarms"))
+        }
+    }
+
+    @Test
     fun partialUpdatesAndPauseModesPersistAcrossReopen() {
         val id = open().use { store ->
             val alarmId = store.save("alarms", null, destination, changes = mapOf(
@@ -125,6 +175,62 @@ class TripStoreScheduleTest {
             assertEquals("dark", store.settings()["theme"])
             assertEquals(true, store.settings()["arrivalNotification"])
             assertTrue(store.save("alarms", null, destination) > 7)
+        }
+    }
+
+    @Test
+    fun v2TonesMigrateAndPersistIndependentlyAcrossReopen() {
+        context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("""
+                CREATE TABLE alarms (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, latitude REAL NOT NULL,
+                    longitude REAL NOT NULL, radius REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
+                    days INTEGER NOT NULL DEFAULT 127, favorite INTEGER NOT NULL DEFAULT 0,
+                    sound INTEGER NOT NULL DEFAULT 1, vibration INTEGER NOT NULL DEFAULT 1,
+                    pausedDate TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, destinationLabel TEXT
+                )
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO alarms (id, name, latitude, longitude, radius, enabled, vibration, createdAt, updatedAt)
+                VALUES (7, 'Destino anterior', 8.9, -79.7, 300, 1, 0, 100, 100)
+            """.trimIndent())
+            db.execSQL("""
+                CREATE TABLE history (id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                    latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL,
+                    phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER,
+                    simulated INTEGER NOT NULL DEFAULT 0)
+            """.trimIndent())
+            db.version = 2
+        }
+
+        val firstUri = "content://media/internal/audio/media/12"
+        val secondUri = "content://documents/audio/42"
+        val secondId = open().use { store ->
+            val legacy = store.list("alarms").single()
+            assertEquals("Destino anterior", legacy["name"])
+            assertEquals(false, legacy["vibration"])
+            assertNull(legacy["toneUri"])
+            assertNull(legacy["toneTitle"])
+            store.save("alarms", 7, destination, changes = mapOf("toneUri" to firstUri, "toneTitle" to "Android"))
+            store.save("alarms", 7, destination.copy(radius = 450.0))
+            store.save("alarms", null, destination, changes = mapOf(
+                "enabled" to true, "toneUri" to secondUri, "toneTitle" to "Archivo", "vibration" to true,
+            ))
+        }
+        open().use { store ->
+            val alarms = store.scheduledAlarms().associateBy { it.id }
+            assertEquals(firstUri, alarms.getValue(7).toneUri)
+            assertFalse(alarms.getValue(7).vibration)
+            assertEquals(secondUri, alarms.getValue(secondId).toneUri)
+            assertTrue(alarms.getValue(secondId).vibration)
+            val rows = store.list("alarms").associateBy { it["id"] }
+            assertEquals("Android", rows.getValue(7L)["toneTitle"])
+            assertEquals("Archivo", rows.getValue(secondId)["toneTitle"])
+            store.save("alarms", secondId, destination, changes = mapOf("toneUri" to null, "toneTitle" to null))
+        }
+        open().use { store ->
+            assertNull(store.scheduledAlarms().single { it.id == secondId }.toneUri)
+            assertEquals(firstUri, store.scheduledAlarms().single { it.id == 7L }.toneUri)
         }
     }
 
