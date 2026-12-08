@@ -24,7 +24,7 @@ internal class TripStore(
     context: Context,
     databaseName: String = "geoalarm.db",
     private val today: () -> LocalDate = { LocalDate.now() },
-) : SQLiteOpenHelper(context, databaseName, null, 2) {
+) : SQLiteOpenHelper(context, databaseName, null, 3) {
     private val destinationColumns =
         "name TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL, radius REAL NOT NULL"
 
@@ -35,6 +35,7 @@ internal class TripStore(
     override fun onCreate(db: SQLiteDatabase) {
         val destination = destinationColumns
         createAlarmTables(db)
+        addAlarmTones(db)
         db.execSQL("CREATE TABLE favorites (id INTEGER PRIMARY KEY, $destination)")
         db.execSQL("CREATE TABLE history (id INTEGER PRIMARY KEY, $destination, phase TEXT NOT NULL, startedAt INTEGER NOT NULL, endedAt INTEGER, simulated INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE UNIQUE INDEX one_open_trip ON history ((1)) WHERE phase IN ('active', 'triggered')")
@@ -60,6 +61,11 @@ internal class TripStore(
                 alarmId INTEGER NOT NULL, localDate TEXT NOT NULL, PRIMARY KEY (alarmId, localDate)
             )
         """.trimIndent())
+    }
+
+    private fun addAlarmTones(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE alarms ADD COLUMN toneUri TEXT")
+        db.execSQL("ALTER TABLE alarms ADD COLUMN toneTitle TEXT")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -88,6 +94,7 @@ internal class TripStore(
             """.trimIndent(), arrayOf(now, now))
             db.execSQL("ALTER TABLE preferences ADD COLUMN arrivalNotification INTEGER NOT NULL DEFAULT 1")
         }
+        if (oldVersion < 3 && newVersion >= 3) addAlarmTones(db)
     }
 
     private fun Cursor.flag(name: String): Boolean = getInt(getColumnIndexOrThrow(name)) != 0
@@ -106,6 +113,7 @@ internal class TripStore(
             getDouble(getColumnIndexOrThrow("radius")),
         ),
         flag("sound"), flag("vibration"),
+        getString(getColumnIndexOrThrow("toneUri")),
     )
 
     fun list(table: String): List<Map<String, Any?>> {
@@ -166,6 +174,13 @@ internal class TripStore(
                 val date = changes["pausedDate"]
                 require(date == null || date is String)
                 values.put("pausedDate", (date as String?)?.let { LocalDate.parse(it).toString() })
+            }
+            for (field in listOf("toneUri", "toneTitle")) {
+                if (changes.containsKey(field)) {
+                    val value = changes[field]
+                    require(value == null || value is String) { "$field must be a String or null" }
+                    values.put(field, value as String?)
+                }
             }
             if (changes.containsKey("destinationLabel")) {
                 val label = changes["destinationLabel"]

@@ -7,6 +7,7 @@ internal data class ScheduledAlarm(
     val destination: Destination,
     val sound: Boolean,
     val vibration: Boolean,
+    val toneUri: String? = null,
 )
 
 internal object AlarmSchedule {

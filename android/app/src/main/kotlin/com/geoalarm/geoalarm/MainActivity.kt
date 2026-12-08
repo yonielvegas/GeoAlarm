@@ -5,9 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Geocoder
 import android.location.LocationManager
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -18,6 +21,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private lateinit var store: TripStore
+    private var tonePicker: MethodChannel.Result? = null
     private val searchWorker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private var locationRequest: CurrentLocationRequest? = null
@@ -138,11 +142,27 @@ class MainActivity : FlutterActivity() {
                     result.success(store.settings())
                 }
                 "locate" -> withLocation(result) { locate(result) }
+                "pickAndroidTone" -> pickTone(ANDROID_TONE, result, Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+                    .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                    .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false)
+                    .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                    .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, call.argument<String>("toneUri")?.let(Uri::parse)))
+                "pickAudioDocument" -> pickTone(AUDIO_DOCUMENT, result, Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/*")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION))
+                "startTonePreview" -> result.success(AlertPlayback.start(
+                    this, "tone", sound = true, vibration = false, toneUri = call.argument<String>("toneUri"),
+                ))
+                "stopTonePreview" -> {
+                    AlertPlayback.stop("tone")
+                    result.success(null)
+                }
                 "startAlertPreview" -> {
                     val prefs = store.settings()
                     val sound = call.argument<Boolean>("sound") ?: (prefs["sound"] != false)
                     val vibration = call.argument<Boolean>("vibration") ?: (prefs["vibration"] != false)
-                    result.success(AlertPlayback.start(this, "preview", sound, vibration))
+                    result.success(AlertPlayback.start(this, "preview", sound, vibration, call.argument<String>("toneUri")))
                 }
                 "stopAlertPreview" -> {
                     AlertPlayback.stop("preview")
@@ -274,7 +294,62 @@ class MainActivity : FlutterActivity() {
             handler.post { deliver(rows) }
         }
     }
+    private fun pickTone(request: Int, result: MethodChannel.Result, intent: Intent) {
+        check(tonePicker == null) { "Ya hay un selector de audio abierto." }
+        AlertPlayback.stop("tone")
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, request)
+        tonePicker = result
+    }
+
+    @Deprecated("Uses the activity result API provided by FlutterActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ANDROID_TONE && requestCode != AUDIO_DOCUMENT) return
+        val result = tonePicker ?: return
+        tonePicker = null
+        if (resultCode != RESULT_OK || data == null) {
+            result.success(null)
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            val uri = if (requestCode == AUDIO_DOCUMENT) data.data
+                else data.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            if (uri == null) {
+                result.success(null)
+                return
+            }
+            require(uri.scheme == "content")
+            val title = if (requestCode == AUDIO_DOCUMENT) {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                runCatching {
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull() ?: "Archivo de audio"
+            } else {
+                val ringtone = RingtoneManager.getRingtone(this, uri)
+                try {
+                    ringtone?.getTitle(this) ?: "Tono de Android"
+                } finally {
+                    ringtone?.stop()
+                }
+            }
+            result.success(mapOf("toneUri" to uri.toString(), "toneTitle" to title))
+        } catch (error: RuntimeException) {
+            result.error("tone_selection", "El audio no está disponible para GeoAlarm.", null)
+        }
+    }
+
+    private companion object {
+        const val ANDROID_TONE = 4310
+        const val AUDIO_DOCUMENT = 4311
+    }
+
     override fun onDestroy() {
+        tonePicker?.success(null)
+        tonePicker = null
+        AlertPlayback.stop("tone")
         locationRequest?.close()
         AlertPlayback.stop("preview")
         if (TripSession.sink === eventListener) TripSession.sink = null

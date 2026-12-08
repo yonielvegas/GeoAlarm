@@ -128,6 +128,56 @@ class TripStoreScheduleTest {
     }
 
     @Test
+    fun v2TonesMigrateAndPersistIndependentlyAcrossReopen() {
+        context.openOrCreateDatabase(databaseName, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("""
+                CREATE TABLE alarms (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, latitude REAL NOT NULL,
+                    longitude REAL NOT NULL, radius REAL NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
+                    days INTEGER NOT NULL DEFAULT 127, favorite INTEGER NOT NULL DEFAULT 0,
+                    sound INTEGER NOT NULL DEFAULT 1, vibration INTEGER NOT NULL DEFAULT 1,
+                    pausedDate TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, destinationLabel TEXT
+                )
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO alarms (id, name, latitude, longitude, radius, enabled, vibration, createdAt, updatedAt)
+                VALUES (7, 'Destino anterior', 8.9, -79.7, 300, 1, 0, 100, 100)
+            """.trimIndent())
+            db.version = 2
+        }
+
+        val firstUri = "content://media/internal/audio/media/12"
+        val secondUri = "content://documents/audio/42"
+        val secondId = open().use { store ->
+            val legacy = store.list("alarms").single()
+            assertEquals("Destino anterior", legacy["name"])
+            assertEquals(false, legacy["vibration"])
+            assertNull(legacy["toneUri"])
+            assertNull(legacy["toneTitle"])
+            store.save("alarms", 7, destination, changes = mapOf("toneUri" to firstUri, "toneTitle" to "Android"))
+            store.save("alarms", 7, destination.copy(radius = 450.0))
+            store.save("alarms", null, destination, changes = mapOf(
+                "enabled" to true, "toneUri" to secondUri, "toneTitle" to "Archivo", "vibration" to true,
+            ))
+        }
+        open().use { store ->
+            val alarms = store.scheduledAlarms().associateBy { it.id }
+            assertEquals(firstUri, alarms.getValue(7).toneUri)
+            assertFalse(alarms.getValue(7).vibration)
+            assertEquals(secondUri, alarms.getValue(secondId).toneUri)
+            assertTrue(alarms.getValue(secondId).vibration)
+            val rows = store.list("alarms").associateBy { it["id"] }
+            assertEquals("Android", rows.getValue(7L)["toneTitle"])
+            assertEquals("Archivo", rows.getValue(secondId)["toneTitle"])
+            store.save("alarms", secondId, destination, changes = mapOf("toneUri" to null, "toneTitle" to null))
+        }
+        open().use { store ->
+            assertNull(store.scheduledAlarms().single { it.id == secondId }.toneUri)
+            assertEquals(firstUri, store.scheduledAlarms().single { it.id == 7L }.toneUri)
+        }
+    }
+
+    @Test
     fun exitRequiresStableDistanceAndTracksEachAlarmSeparately() {
         val tracker = GeofenceExitTracker()
         assertFalse(tracker.confirmed(1, 140.0, 100.0, 20f, 0))

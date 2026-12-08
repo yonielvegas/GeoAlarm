@@ -263,9 +263,7 @@ void main() {
       expect(calls.where((call) => call.method == 'save'), isEmpty);
       await tester.tap(find.text('Detener alarma'));
       await tester.pumpAndSettle();
-      final save = calls.singleWhere((call) => call.method == 'save');
-      expect(save.arguments['kind'], 'history');
-      expect(save.arguments['phase'], 'completed');
+      expect(calls.where((call) => call.method == 'save'), isEmpty);
       expect(
         calls.where((call) => call.method == 'stopAlertPreview'),
         hasLength(1),

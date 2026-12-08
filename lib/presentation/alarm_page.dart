@@ -11,6 +11,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/geofence.dart';
+import 'alarm_tone_field.dart';
 import 'native.dart';
 
 class AlarmPage extends ConsumerStatefulWidget {
@@ -322,6 +323,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         'favorite',
         'sound',
         'vibration',
+        'toneUri',
+        'toneTitle',
       ])
         if (alarm.containsKey(key)) key: alarm[key],
       'kind': 'alarms',
@@ -520,6 +523,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       final status = await Native.send('startAlertPreview', {
         if (draft['sound'] is bool) 'sound': draft['sound'],
         if (draft['vibration'] is bool) 'vibration': draft['vibration'],
+        'toneUri': draft['toneUri'],
       });
       if (mounted && _simulating) {
         setState(() => _previewStatus = _alertStatus(status));
@@ -581,19 +585,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       }
       _simulationFinished = true;
     });
-    final alarm = simulation.alarm;
-    await _run(() async {
-      if (arrived) await Native.send('stopAlertPreview');
-      await Native.send('save', {
-        'kind': 'history',
-        'phase': arrived ? 'completed' : 'cancelled',
-        'name': alarm.name,
-        'latitude': alarm.destination.latitude,
-        'longitude': alarm.destination.longitude,
-        'radius': alarm.radiusMeters,
+    if (arrived) {
+      await _run(() async {
+        await Native.send('stopAlertPreview');
       });
-      if (mounted) ref.invalidate(libraryProvider('history'));
-    });
+    }
   }
 
   Future<void> _command(String method, [Fields? args]) => _run(() async {
@@ -1531,6 +1527,10 @@ class _DestinationFormState extends State<_DestinationForm> {
   late bool _vibration =
       (widget.initial?['vibration'] ?? widget.defaults?['vibration']) != false;
   late final _longitude = _controller('longitude');
+  late Fields _tone = {
+    'toneUri': widget.initial?['toneUri'],
+    'toneTitle': widget.initial?['toneTitle'],
+  };
 
   TextEditingController _controller(String key) =>
       TextEditingController(text: widget.initial?[key]?.toString());
@@ -1642,6 +1642,10 @@ class _DestinationFormState extends State<_DestinationForm> {
               value: _vibration,
               onChanged: (value) => setState(() => _vibration = value),
             ),
+            AlarmToneField(
+              value: _tone,
+              onChanged: (value) => setState(() => _tone = value),
+            ),
             FilledButton.icon(
               icon: const Icon(Icons.bookmark_add_outlined),
               onPressed: _days == 0
@@ -1660,6 +1664,7 @@ class _DestinationFormState extends State<_DestinationForm> {
                         'days': _days,
                         'sound': _sound,
                         'vibration': _vibration,
+                        ..._tone,
                       });
                     },
               label: Text(
