@@ -207,7 +207,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   Fields _destination(LatLng point, String name) => {
     'name': name,
     'destinationLabel': name,
-    'enabled': false,
+    'enabled': true,
     'days': 127,
     'latitude': point.latitude,
     'longitude': point.longitude,
@@ -398,7 +398,16 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     }
   });
 
-  Future<void> _edit([Fields? item]) async {
+  Future<void> _manual() async {
+    final point = await showDialog<LatLng>(
+      context: context,
+      builder: (_) => const _ManualCoordinatesDialog(),
+    );
+    if (!mounted || point == null) return;
+    await _edit(_destination(point, 'Destino seleccionado'));
+  }
+
+  Future<void> _edit(Fields item) async {
     final defaults = ref.read(settingsProvider).valueOrNull;
     final select = _tab == 0;
     await showModalBottomSheet<void>(
@@ -1197,7 +1206,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
           children: [
             _locationButton(),
             OutlinedButton.icon(
-              onPressed: _busy ? null : () => _edit(),
+              onPressed: _busy ? null : _manual,
               icon: const Icon(Icons.pin_drop_outlined),
               label: const Text('Manualmente'),
             ),
@@ -1735,6 +1744,84 @@ const _weekNames = [
   'Domingo',
 ];
 
+double? _parseCoordinate(String? raw) =>
+    double.tryParse(raw?.trim().replaceAll(',', '.') ?? '');
+
+String? _validateCoordinate(String? raw, double limit) {
+  final value = _parseCoordinate(raw);
+  return value == null || !value.isFinite || value.abs() > limit
+      ? 'Ingresa un valor entre -${limit.round()} y ${limit.round()}'
+      : null;
+}
+
+class _ManualCoordinatesDialog extends StatefulWidget {
+  const _ManualCoordinatesDialog();
+
+  @override
+  State<_ManualCoordinatesDialog> createState() =>
+      _ManualCoordinatesDialogState();
+}
+
+class _ManualCoordinatesDialogState extends State<_ManualCoordinatesDialog> {
+  final _form = GlobalKey<FormState>();
+  final _latitude = TextEditingController();
+  final _longitude = TextEditingController();
+
+  @override
+  void dispose() {
+    _latitude.dispose();
+    _longitude.dispose();
+    super.dispose();
+  }
+
+  Widget _field(TextEditingController controller, String label, double limit) =>
+      TextFormField(
+        controller: controller,
+        decoration: InputDecoration(labelText: label),
+        keyboardType: const TextInputType.numberWithOptions(
+          signed: true,
+          decimal: true,
+        ),
+        validator: (raw) => _validateCoordinate(raw, limit),
+      );
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ingresar coordenadas'),
+    scrollable: true,
+    content: Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _field(_latitude, 'Latitud', 90),
+          const SizedBox(height: 12),
+          _field(_longitude, 'Longitud', 180),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancelar'),
+      ),
+      FilledButton(
+        onPressed: () {
+          if (!_form.currentState!.validate()) return;
+          Navigator.pop(
+            context,
+            LatLng(
+              _parseCoordinate(_latitude.text)!,
+              _parseCoordinate(_longitude.text)!,
+            ),
+          );
+        },
+        child: const Text('Usar coordenadas'),
+      ),
+    ],
+  );
+}
+
 class _DestinationForm extends StatefulWidget {
   const _DestinationForm({
     this.initial,
@@ -1771,26 +1858,15 @@ class _DestinationFormState extends State<_DestinationForm> {
   TextEditingController _controller(String key) =>
       TextEditingController(text: widget.initial?[key]?.toString());
 
-  double? _number(String? raw) =>
-      double.tryParse(raw?.trim().replaceAll(',', '.') ?? '');
-
   Widget _coordinate(
     TextEditingController controller,
     String label,
     double limit,
   ) => TextFormField(
     controller: controller,
-    keyboardType: const TextInputType.numberWithOptions(
-      signed: true,
-      decimal: true,
-    ),
+    readOnly: true,
     decoration: InputDecoration(labelText: label),
-    validator: (raw) {
-      final value = _number(raw);
-      return value == null || !value.isFinite || value.abs() > limit
-          ? 'Ingresa un valor entre -${limit.round()} y ${limit.round()}'
-          : null;
-    },
+    validator: (raw) => _validateCoordinate(raw, limit),
   );
 
   @override
@@ -1818,8 +1894,8 @@ class _DestinationFormState extends State<_DestinationForm> {
       await widget.onSave({
         ...?widget.initial,
         'name': name,
-        'latitude': _number(_latitude.text)!,
-        'longitude': _number(_longitude.text)!,
+        'latitude': _parseCoordinate(_latitude.text)!,
+        'longitude': _parseCoordinate(_longitude.text)!,
         'radius': _radius,
         'destinationLabel': label.isEmpty ? name : label,
         'days': _days,

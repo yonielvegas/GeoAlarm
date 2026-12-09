@@ -88,7 +88,9 @@ class TripStoreScheduleTest {
                 ))
             }
             val id = rows.first().getValue("id") as Long
-            writer.setAlarmState(id, "enable")
+            assertTrue(rows.all { it["enabled"] == true })
+            val otherIds = rows.drop(1).map { it.getValue("id") as Long }
+            otherIds.forEach { writer.setAlarmState(it, "always") }
             open().use { monitor ->
                 val queued = monitor.scheduledAlarms().single()
                 val edited = writer.saveAlarm(id, destination.copy(name = "Parada editada", radius = 900.0),
@@ -104,7 +106,7 @@ class TripStoreScheduleTest {
                 assertFalse(current.sound)
                 assertNotNull(monitor.startScheduled(current))
                 assertEquals(edited["name"], writer.list("history").single()["name"])
-                rows.drop(1) + edited
+                writer.list("alarms")
             }
         }
         open().use { store ->
@@ -133,7 +135,7 @@ class TripStoreScheduleTest {
     fun partialUpdatesAndPauseModesPersistAcrossReopen() {
         val id = open().use { store ->
             val alarmId = store.save("alarms", null, destination, changes = mapOf(
-                "days" to 3, "favorite" to true, "sound" to false, "vibration" to false,
+                "enabled" to false, "days" to 3, "favorite" to true, "sound" to false, "vibration" to false,
                 "destinationLabel" to "Panama Oeste",
             ))
             assertEquals(false, store.list("alarms").single()["enabled"])
