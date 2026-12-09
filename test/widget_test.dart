@@ -64,9 +64,23 @@ void main() {
 
     await tester.pumpWidget(const GeoAlarmApp());
     await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    await tap(find.byTooltip('Abrir buscador'));
+    expect(find.byType(TextField), findsOneWidget);
+    await tap(find.byTooltip('Cerrar buscador'));
+    expect(find.byType(TextField), findsNothing);
+    await tap(find.byTooltip('Abrir buscador'));
     await tester.enterText(find.byType(TextField), 'Destino');
     await tap(find.byTooltip('Buscar destino'));
     expect(find.text('Sugerencia de prueba'), findsOneWidget);
+    await tap(find.text('Sugerencia de prueba'));
+    await tap(find.text('Elegir destino'));
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Sugerencia de prueba'), findsOneWidget);
+    expect(find.byTooltip('Guardar alarma').hitTestable(), findsOneWidget);
+    await tap(find.byTooltip('Guardar alarma'));
+    expect(find.byType(Form), findsOneWidget);
+    await tap(find.text('Cancelar'));
     expect(writes, isEmpty);
     expect(find.text('Manualmente'), findsOneWidget);
     expect(find.byIcon(Icons.pin_drop_outlined), findsOneWidget);
@@ -101,7 +115,6 @@ void main() {
 
     for (final (label, icon) in [
       ('Guardar alarma', Icons.save_outlined),
-      ('Configurar', Icons.settings_outlined),
       ('Simular viaje', Icons.play_arrow_rounded),
     ]) {
       final control = find.byTooltip(label);
@@ -111,13 +124,13 @@ void main() {
         findsOneWidget,
       );
       expect(tester.getSize(control).shortestSide, greaterThanOrEqualTo(48));
-      if (label != 'Simular viaje') {
-        await tap(control);
-        expect(form, findsOneWidget);
-        expect(writes, hasLength(2));
-        await tap(find.text('Cancelar'));
-      }
     }
+    expect(find.byTooltip('Configurar'), findsNothing);
+    expect(find.byTooltip('Guardar en favoritos'), findsNothing);
+    final save = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Guardar alarma',
+    );
+    expect(tester.widget<IconButton>(save).onPressed, isNull);
 
     await tap(find.text('Alarmas'));
     expect(find.text('Alarma de prueba'), findsOneWidget);
@@ -132,6 +145,7 @@ void main() {
     await tap(find.text('Inicio'));
     expect(find.text('Alarma editada'), findsOneWidget);
 
+    await tap(find.text('Alarmas'));
     final addFavorite = find.byTooltip('Guardar en favoritos').first;
     expect(
       tester
@@ -158,8 +172,9 @@ void main() {
           .color,
       Colors.red.shade700,
     );
-    await tap(find.text('Alarmas'));
     await tap(find.text('Inicio'));
+    expect(find.byTooltip('Quitar de favoritos'), findsNothing);
+    await tap(find.text('Alarmas'));
     expect(find.byTooltip('Quitar de favoritos'), findsWidgets);
     await tap(find.byTooltip('Quitar de favoritos').first);
     expect(writes.last, {'id': 41, 'favorite': false, 'kind': 'alarms'});
