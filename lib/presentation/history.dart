@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'glass.dart';
 import 'native.dart';
 
 class ArrivalHistory extends StatelessWidget {
@@ -53,10 +54,8 @@ class ArrivalHistory extends StatelessWidget {
               ),
             ),
           ),
-          Material(
-            clipBehavior: Clip.antiAlias,
-            borderRadius: BorderRadius.circular(16),
-            color: Theme.of(context).colorScheme.surface.withValues(alpha: .88),
+          GlassCard(
+            padding: EdgeInsets.zero,
             child: Column(
               children: [for (final row in group.value) _ArrivalRow(row: row)],
             ),
