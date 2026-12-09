@@ -397,7 +397,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   });
 
   Future<void> _manual() async {
-    final point = await showDialog<LatLng>(
+    final point = await showGlassDialog<LatLng>(
       context: context,
       builder: (_) => const _ManualCoordinatesDialog(),
     );
@@ -414,11 +414,18 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       useSafeArea: true,
       isDismissible: false,
       enableDrag: false,
-      builder: (context) => _DestinationForm(
-        initial: item,
-        defaults: defaults,
-        onSave: (fields) => _saveAlarm(fields, select: select),
-        errorMessage: _message,
+      backgroundColor: Colors.transparent,
+      barrierColor: const Color(0x99040a15),
+      builder: (context) => GlassCard(
+        padding: EdgeInsets.zero,
+        elevated: true,
+        blur: true,
+        child: _DestinationForm(
+          initial: item,
+          defaults: defaults,
+          onSave: (fields) => _saveAlarm(fields, select: select),
+          errorMessage: _message,
+        ),
       ),
     );
   }
