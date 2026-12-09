@@ -14,3 +14,8 @@
 | RF10 | Configurar tema, sonido y vibración según disponibilidad del dispositivo. | Secundario a la entrega del flujo crítico. |
 
 Android es la plataforma de entrega. La aplicación opera con datos locales, sin cuentas, backend propio ni IA en ejecución. La experiencia deberá mostrar el estado GPS real y ofrecer ingreso manual si falla la búsqueda. Los detalles de verificación se identifican en [criterios de aceptación](acceptance-criteria.md).
+
+
+## Ajuste 0.3.1
+
+0.3.1 requiere superficies Glass comunes, creación habilitada con coordenadas de solo lectura, buscador desplegable sobre el mapa, tarjetas expandibles con favoritos primero y hora local de llegadas con segundos. Refs #22–#26.

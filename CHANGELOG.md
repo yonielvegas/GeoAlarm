@@ -1,5 +1,12 @@
 # Registro de cambios
 
+## 0.3.1
+
+- Sistema Glass compartido en las pantallas y diálogos, con mapa y buscador desplegable en Inicio.
+- Creación habilitada por defecto y coordenadas de formulario de solo lectura.
+- Alarmas expandibles, favoritas primero y estado de hoy según calendario y pausas.
+- Historial con hora local, segundos y AM/PM.
+
 ## 0.3.0 · Alcance pendiente de validación
 
 - Guardado y edición verificables, recuperación tras reinicio y continuidad del monitoreo con pantalla apagada ([#6](https://github.com/yonielvegas/GeoAlarm/issues/6), [#7](https://github.com/yonielvegas/GeoAlarm/issues/7), [#8](https://github.com/yonielvegas/GeoAlarm/issues/8)).

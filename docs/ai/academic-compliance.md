@@ -23,3 +23,8 @@ Las cifras de pruebas, CI y artefacto de la matriz anterior corresponden a la en
 | Diseño e integración | [Arquitectura](../specs/architecture.md), [modelo de datos](../specs/data-model.md) y [PR documental #5](https://github.com/yonielvegas/GeoAlarm/pull/5). Contratos del candidato pendientes de cotejo. |
 | Pruebas y artefacto | [Protocolo físico HONOR](../testing/test-plan.md#protocolo-030-en-honor-magic5-lite) preparado. Pendientes la ejecución física, la evidencia del candidato y el enlace a la ejecución CI coordinada por el orquestador. |
 | Feedback | Los reportes de campo en [#6](https://github.com/yonielvegas/GeoAlarm/issues/6), [#7](https://github.com/yonielvegas/GeoAlarm/issues/7) y [#8](https://github.com/yonielvegas/GeoAlarm/issues/8) sustentan la priorización. La repetición con el candidato sigue pendiente. |
+
+
+## Ajuste 0.3.1
+
+0.3.1 reutiliza el diseño modular y la instrumentación del proyecto. Las issues #22–#26 relacionan diseño Flutter, persistencia y pruebas. Consultar la bitácora para delegaciones reales y la matriz existente para cobertura de las 16 guías.
