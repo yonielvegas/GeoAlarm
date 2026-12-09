@@ -412,6 +412,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     }
 
     _centerOnLocation();
+    _revealMap();
+  }
+
+  void _revealMap() {
     final context = _mapKey.currentContext;
     if (context != null && context.mounted) {
       unawaited(
@@ -1364,7 +1368,12 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                       padding: EdgeInsets.zero,
                       child: TextButton.icon(
                         style: _homeActionStyle,
-                        onPressed: _busy ? null : () => _select(row),
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                _select(row);
+                                _revealMap();
+                              },
                         icon: const Icon(
                           Icons.favorite,
                           color: Color(0xFFFF173D),

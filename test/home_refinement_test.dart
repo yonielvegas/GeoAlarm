@@ -80,6 +80,36 @@ void main() {
     expect(find.text('Favoritas'), findsNothing);
   });
 
+  testWidgets('revela el mapa al seleccionar una favorita desplazada', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _open(tester, [Map<String, Object>.of(_saved)]);
+
+    final map = find.byType(FlutterMap);
+    final navigation = find.byType(NavigationBar);
+    final favorite = find.widgetWithText(TextButton, 'Parada favorita');
+    final mapTop = tester.getTopLeft(map).dy;
+    final navBounds = tester.getRect(navigation);
+    await tester.ensureVisible(favorite);
+    await tester.tap(favorite);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(favorite);
+    expect(tester.getTopLeft(map).dy, lessThan(mapTop));
+    await tester.tap(favorite);
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(map).dy, closeTo(mapTop, 16));
+    expect(tester.getRect(navigation), navBounds);
+    expect(tester.widget<NavigationBar>(navigation).selectedIndex, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('buscador compacto y acciones equilibradas a 320 dp', (
     tester,
   ) async {
