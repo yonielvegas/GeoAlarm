@@ -76,17 +76,14 @@ void main() {
       final favorite = inCard(1, find.byTooltip('Quitar de favoritos'));
       await tap(favorite);
       expect(rows.first['favorite'], false);
-      expect(inCard(1, find.byTooltip('Contraer alarma')), findsOneWidget);
-      final addFavorite = inCard(
-        2,
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is IconButton && widget.tooltip == 'Añadir a favoritos',
-        ),
-      );
-      tester.widget<IconButton>(addFavorite).onPressed!();
+      await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
+      expect(inCard(1, find.byTooltip('Contraer alarma')), findsOneWidget);
+      final addFavorite = inCard(2, find.byTooltip('Añadir a favoritos'));
+      await tap(addFavorite);
       expect(rows.last['favorite'], true);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
       expect(
         tester.getTopLeft(find.byKey(const ValueKey(2))).dy,
         lessThan(tester.getTopLeft(find.byKey(const ValueKey(1))).dy),
