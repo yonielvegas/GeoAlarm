@@ -54,6 +54,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   bool _busy = false;
   bool _tileError = false;
   bool _mapReady = false;
+  bool _searchOpen = false;
   String? _error;
   String? _syncError;
   int _tab = 0;
@@ -213,12 +214,21 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     'radius': 500.0,
   };
 
+  Fields? _savedAt(LatLng point) {
+    final alarms = ref.read(libraryProvider('alarms')).valueOrNull ?? [];
+    for (final alarm in alarms) {
+      if (_point(alarm) == point) return alarm;
+    }
+    return null;
+  }
+
   void _select(Fields item, {bool center = true}) {
     final point = _point(item);
     if (point == null) return;
     setState(() {
       _stopFollowing();
-      _draft = item;
+      _draft = item['id'] != null ? item : _savedAt(point) ?? item;
+      _searchOpen = false;
       _tab = 0;
       _results = null;
     });
@@ -389,7 +399,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       if (inPanama) 'latitude': point.latitude,
       if (inPanama) 'longitude': point.longitude,
     });
-    if (mounted && _query.text.trim() == query) {
+    if (mounted && _searchOpen && _query.text.trim() == query) {
       setState(
         () => _results = results.where((row) => _point(row) != null).toList(),
       );
@@ -402,6 +412,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       builder: (_) => const _ManualCoordinatesDialog(),
     );
     if (!mounted || point == null) return;
+    if (_savedAt(point) case final saved?) {
+      _select(saved);
+      return;
+    }
     await _edit(_destination(point, 'Destino seleccionado'));
   }
 
@@ -866,9 +880,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final destination = _point(target);
     final position = _located;
     final scheme = Theme.of(context).colorScheme;
-    final mapHeight = (MediaQuery.sizeOf(context).height * .48)
-        .clamp(360.0, 560.0)
-        .toDouble();
+    final viewport = MediaQuery.sizeOf(context);
+    final mapHeight = (viewport.height * .54).clamp(220.0, 560.0).toDouble();
     return ClipRRect(
       key: _mapKey,
       borderRadius: BorderRadius.circular(20),
@@ -979,7 +992,21 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                   ),
               ],
             ),
-            if (active.isNotEmpty && !_showTrip)
+            if (!_showTrip && !_searchOpen)
+              Align(
+                alignment: Alignment.topLeft,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: IconButton.filledTonal(
+                    tooltip: 'Abrir buscador',
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _searchOpen = true),
+                    icon: const Icon(Icons.search),
+                  ),
+                ),
+              ),
+            if (active.isNotEmpty && !_showTrip && !_searchOpen)
               Align(
                 alignment: Alignment.topRight,
                 child: Padding(
@@ -1009,7 +1036,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             Align(
               alignment: Alignment.bottomRight,
               child: Material(
-                color: scheme.surface,
+                color: Colors.transparent,
                 child: TextButton(
                   onPressed: () async {
                     final opened = await launchUrl(
@@ -1026,6 +1053,17 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 ),
               ),
             ),
+            if (!_showTrip && _searchOpen)
+              Positioned(
+                top: 4,
+                left: 8,
+                right: 8,
+                bottom: 48,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: _searchOverlay(),
+                ),
+              ),
           ],
         ),
       ),
@@ -1096,61 +1134,80 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     minimumSize: WidgetStatePropertyAll(Size.square(48)),
   );
 
+  Widget _searchOverlay() => GlassCard(
+    elevated: true,
+    blur: true,
+    padding: const EdgeInsets.all(8),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: IconButton(
+              tooltip: 'Cerrar buscador',
+              icon: const Icon(Icons.close),
+              onPressed: () {
+                FocusScope.of(context).unfocus();
+                setState(() {
+                  _searchOpen = false;
+                  _results = null;
+                });
+              },
+            ),
+          ),
+          TextField(
+            controller: _query,
+            enabled: !_busy,
+            textInputAction: TextInputAction.search,
+            onChanged: (_) {
+              if (_results != null) setState(() => _results = null);
+            },
+            onSubmitted: (_) => _search(),
+            decoration: InputDecoration(
+              labelText: 'Buscar en Panamá',
+              prefixIcon: const Icon(Icons.travel_explore),
+              suffixIcon: IconButton(
+                tooltip: 'Buscar destino',
+                onPressed: _busy ? null : _search,
+                icon: const Icon(Icons.search),
+              ),
+            ),
+          ),
+          if (_results case final results?) ...[
+            const SizedBox(height: 8),
+            if (results.isEmpty)
+              const Text('Sin resultados en Panamá. Toca el mapa para escoger.')
+            else ...[
+              const Text('Destinos sugeridos'),
+              for (final result in results)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.place_outlined),
+                  title: Text(_name(result)),
+                  subtitle: result['address']?.toString() == _name(result)
+                      ? null
+                      : Text(result['address']?.toString() ?? ''),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _busy ? null : () => _confirmResult(result),
+                ),
+            ],
+          ],
+        ],
+      ),
+    ),
+  );
+
   List<Widget> _home(AsyncValue<List<Fields>> alarms) {
     final rows = alarms.valueOrNull ?? [];
     final draft = _draft;
+    final draftPoint = _point(draft);
+    final saved =
+        draft?['id'] != null ||
+        (draftPoint != null && rows.any((row) => _point(row) == draftPoint));
     return [
       if (_showTrip) _tripPanel(),
-      if (!_showTrip)
-        _glass(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _section('Encuentra tu destino'),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _query,
-                enabled: !_busy,
-                textInputAction: TextInputAction.search,
-                onChanged: (_) {
-                  if (_results != null) setState(() => _results = null);
-                },
-                onSubmitted: (_) => _search(),
-                decoration: InputDecoration(
-                  labelText: 'Buscar en Panamá',
-                  prefixIcon: const Icon(Icons.travel_explore),
-                  suffixIcon: IconButton(
-                    tooltip: 'Buscar destino',
-                    onPressed: _busy ? null : _search,
-                    icon: const Icon(Icons.search),
-                  ),
-                ),
-              ),
-              if (_results case final results?) ...[
-                const SizedBox(height: 8),
-                if (results.isEmpty)
-                  const Text(
-                    'Sin resultados en Panamá. Toca el mapa para escoger.',
-                  )
-                else ...[
-                  const Text('Destinos sugeridos'),
-                  for (final result in results)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.place_outlined),
-                      title: Text(_name(result)),
-                      subtitle: result['address']?.toString() == _name(result)
-                          ? null
-                          : Text(result['address']?.toString() ?? ''),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: _busy ? null : () => _confirmResult(result),
-                    ),
-                ],
-              ],
-            ],
-          ),
-        ),
-      const SizedBox(height: 4),
       _mapView(rows),
       if (_showTrip)
         Align(alignment: Alignment.centerLeft, child: _locationButton()),
@@ -1165,8 +1222,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       if (_tileError)
         const Text('El mapa puede estar incompleto. Puedes usar coordenadas.'),
       if (!_showTrip) ...[
-        const SizedBox(height: 8),
-        const Text('Toca el mapa para elegir un punto.'),
         Wrap(
           spacing: 8,
           children: [
@@ -1180,82 +1235,39 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         ),
         if (draft != null)
           _glass(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            Row(
               children: [
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: _section(_name(draft)),
-                  subtitle: _label(draft) == _name(draft)
-                      ? null
-                      : Text(_label(draft)),
-                  trailing: _heart(draft),
-                ),
-                Text('Radio de alerta · ${(draft['radius'] as num).round()} m'),
-                Slider(
-                  min: 100,
-                  max: 5000,
-                  divisions: 49,
-                  value: (draft['radius'] as num)
-                      .toDouble()
-                      .clamp(100, 5000)
-                      .toDouble(),
-                  onChanged: _busy
-                      ? null
-                      : (radius) {
-                          setState(() => _draft = {...draft, 'radius': radius});
-                        },
-                ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    IconButton.filled(
-                      tooltip: 'Guardar alarma',
-                      style: _homeActionStyle,
-                      onPressed: _busy ? null : () => _edit(draft),
-                      icon: const Icon(Icons.save_outlined),
-                    ),
-                    IconButton.outlined(
-                      tooltip: 'Configurar',
-                      style: _homeActionStyle,
-                      onPressed: _busy ? null : () => _edit(draft),
-                      icon: const Icon(Icons.settings_outlined),
-                    ),
-                    IconButton.outlined(
-                      tooltip: 'Simular viaje',
-                      style: _homeActionStyle,
-                      onPressed: _busy ? null : _simulate,
-                      icon: const Icon(Icons.play_arrow_rounded),
-                    ),
-                    if (draft['id'] != null)
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _openAlarm(draft),
-                        icon: const Icon(Icons.alarm),
-                        label: const Text('Abrir alarma'),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _name(draft),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                  ],
+                      Text('${(draft['radius'] as num).round()} m'),
+                    ],
+                  ),
+                ),
+                IconButton.filled(
+                  tooltip: 'Guardar alarma',
+                  style: _homeActionStyle,
+                  onPressed: _busy || saved || alarms.isLoading
+                      ? null
+                      : () => _edit(draft),
+                  icon: const Icon(Icons.save_outlined),
+                ),
+                IconButton.outlined(
+                  tooltip: 'Simular viaje',
+                  style: _homeActionStyle,
+                  onPressed: _busy ? null : _simulate,
+                  icon: const Icon(Icons.play_arrow_rounded),
                 ),
               ],
             ),
           ),
-        const SizedBox(height: 8),
-        _section('Destinos favoritos'),
-        ..._rows(
-          alarms,
-          'Usa el corazón de una alarma para encontrarla aquí.',
-          (row) => _glass(
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.place_outlined),
-              title: Text(_name(row)),
-              subtitle: Text(_label(row)),
-              trailing: _heart(row),
-              onTap: _busy ? null : () => _select(row),
-            ),
-          ),
-          filter: (row) => _flag(row, 'favorite'),
-        ),
       ],
     ];
   }
