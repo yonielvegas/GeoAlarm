@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 // Flutter conserva esta biblioteca para Material 3 en la versión fijada.
 // ignore: deprecated_member_use
@@ -12,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/geofence.dart';
 import 'alarm_tone_field.dart';
+import 'glass.dart';
 import 'history.dart';
 import 'native.dart';
 
@@ -501,7 +501,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   Future<void> _changeState(Fields row) async {
     String? mode = 'enable';
     if (_flag(row, 'enabled') && row['pausedDate'] != _today()) {
-      mode = await showDialog<String>(
+      mode = await showGlassDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
           title: Text('Desactivar ${_name(row)}'),
@@ -522,7 +522,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         ),
       );
     } else if (_flag(row, 'enabled')) {
-      mode = await showDialog<String>(
+      mode = await showGlassDialog<String>(
         context: context,
         builder: (context) => SimpleDialog(
           title: Text(_name(row)),
@@ -571,7 +571,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   Future<bool> _confirm(String title, String action) async =>
-      await showDialog<bool>(
+      await showGlassDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(title),
@@ -692,7 +692,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final updates = Native.alertStates('preview', initial);
     try {
       if (!mounted) return;
-      await showDialog<void>(
+      await showGlassDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (context) => AlertDialog(
@@ -1016,34 +1016,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     );
   }
 
-  Widget _glass(Widget child, {bool highlighted = false}) {
-    final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(18);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: (highlighted ? scheme.primaryContainer : scheme.surface)
-                  .withValues(alpha: .88),
-              borderRadius: radius,
-              border: Border.all(
-                color: highlighted ? scheme.primary : scheme.outlineVariant,
-                width: highlighted ? 2 : 1,
-              ),
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Padding(padding: const EdgeInsets.all(10), child: child),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget _glass(Widget child, {bool highlighted = false}) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: GlassCard(elevated: highlighted, child: child),
+  );
 
   Widget _section(String title) =>
       Text(title, style: Theme.of(context).textTheme.titleMedium);
@@ -1069,7 +1045,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     if (point == null) return;
     final name = _name(result);
     final address = result['address']?.toString();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGlassDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(name),
@@ -1666,7 +1642,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   Widget build(BuildContext context) {
     final tab = _showTrip ? 0 : _tab;
     final alarms = ref.watch(libraryProvider('alarms'));
-    final scheme = Theme.of(context).colorScheme;
     if (tab != 0) _mapReady = false;
     final mapVisible = tab == 0 && (ModalRoute.isCurrentOf(context) ?? true);
     _syncMapLocations(mapVisible && _foreground && _attached);
@@ -1674,18 +1649,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       appBar: AppBar(
         title: Text(['GeoAlarm', 'Alarmas', 'Historial', 'Ajustes'][tab]),
       ),
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              scheme.primaryContainer,
-              scheme.surface,
-              scheme.secondaryContainer,
-            ],
-          ),
-        ),
+      body: GlassBackground(
         child: SafeArea(
           child: SingleChildScrollView(
             controller: _scroll,
@@ -1725,36 +1689,38 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       ),
       bottomNavigationBar: _showTrip
           ? null
-          : NavigationBar(
-              selectedIndex: tab,
-              height: MediaQuery.textScalerOf(context).scale(12) > 16
-                  ? 76
-                  : null,
-              onDestinationSelected: _busy
-                  ? null
-                  : (value) {
-                      setState(() => _tab = value);
-                      _revealTrip();
-                    },
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.map_outlined),
-                  label: 'Inicio',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.alarm_outlined),
-                  selectedIcon: Icon(Icons.alarm),
-                  label: 'Alarmas',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.history),
-                  label: 'Historial',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.settings_outlined),
-                  label: 'Ajustes',
-                ),
-              ],
+          : GlassNavigationBar(
+              child: NavigationBar(
+                selectedIndex: tab,
+                height: MediaQuery.textScalerOf(context).scale(12) > 16
+                    ? 76
+                    : null,
+                onDestinationSelected: _busy
+                    ? null
+                    : (value) {
+                        setState(() => _tab = value);
+                        _revealTrip();
+                      },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.map_outlined),
+                    label: 'Inicio',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.alarm_outlined),
+                    selectedIcon: Icon(Icons.alarm),
+                    label: 'Alarmas',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.history),
+                    label: 'Historial',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.settings_outlined),
+                    label: 'Ajustes',
+                  ),
+                ],
+              ),
             ),
     );
   }
