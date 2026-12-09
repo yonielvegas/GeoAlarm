@@ -164,7 +164,20 @@ void main() {
       matching: find.byType(TextFormField),
     );
     final name = fields.first;
+    final destination = fields.at(1);
+    expect(tester.widget<TextFormField>(name).controller!.text, isEmpty);
+    expect(tester.widget<TextFormField>(destination).controller!.text, isEmpty);
+    await tester.enterText(name, '   ');
+    await tester.enterText(destination, '   ');
+    await tap(find.descendant(of: form, matching: find.text('Guardar alarma')));
+    expect(find.text('Introduce el nombre de la alarma'), findsOneWidget);
+    expect(find.text('Introduce el destino'), findsOneWidget);
+    expect(writes, isEmpty);
     await tester.enterText(name, 'Alarma de prueba');
+    await tap(find.descendant(of: form, matching: find.text('Guardar alarma')));
+    expect(find.text('Introduce el destino'), findsOneWidget);
+    expect(writes, isEmpty);
+    await tester.enterText(destination, ' Campus Central ');
     void expectLockedCoordinates() {
       for (final (index, value) in [(2, '8.75'), (3, '-79.91')]) {
         final field = tester.widget<TextField>(
@@ -208,6 +221,7 @@ void main() {
     expect(writes[1], writes[0]);
     expect(alarm!['id'], 41);
     expect(alarm!['enabled'], isTrue);
+    expect(writes.last['destinationLabel'], 'Campus Central');
     alarm!['enabled'] = false;
     expect(
       find.text('Sugerencia de prueba con un nombre muy largo para el mapa'),

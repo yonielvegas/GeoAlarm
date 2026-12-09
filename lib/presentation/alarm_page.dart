@@ -1824,8 +1824,8 @@ class _DestinationForm extends StatefulWidget {
 
 class _DestinationFormState extends State<_DestinationForm> {
   final _form = GlobalKey<FormState>();
-  late final _name = _controller('name');
-  late final _label = _controller('destinationLabel');
+  late final _name = _identityController('name');
+  late final _label = _identityController('destinationLabel');
   late final _latitude = _controller('latitude');
   late int _days = widget.initial?['days'] as int? ?? 127;
   late double _radius = (widget.initial?['radius'] as num?)?.toDouble() ?? 500;
@@ -1838,6 +1838,11 @@ class _DestinationFormState extends State<_DestinationForm> {
     'toneUri': widget.initial?['toneUri'],
     'toneTitle': widget.initial?['toneTitle'],
   };
+
+  TextEditingController _identityController(String key) =>
+      widget.initial?['id'] == null
+      ? TextEditingController()
+      : _controller(key);
 
   TextEditingController _controller(String key) =>
       TextEditingController(text: widget.initial?[key]?.toString());
@@ -1881,7 +1886,7 @@ class _DestinationFormState extends State<_DestinationForm> {
         'latitude': _parseCoordinate(_latitude.text)!,
         'longitude': _parseCoordinate(_longitude.text)!,
         'radius': _radius,
-        'destinationLabel': label.isEmpty ? name : label,
+        'destinationLabel': label,
         'days': _days,
         'sound': _sound,
         'vibration': _vibration,
@@ -1929,13 +1934,16 @@ class _DestinationFormState extends State<_DestinationForm> {
                 labelText: 'Nombre de la alarma',
               ),
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Ingresa el nombre del destino'
+                  ? 'Introduce el nombre de la alarma'
                   : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _label,
               decoration: const InputDecoration(labelText: 'Destino'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Introduce el destino'
+                  : null,
             ),
             const SizedBox(height: 12),
             _coordinate(_latitude, 'Latitud', 90),
