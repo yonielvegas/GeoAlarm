@@ -214,12 +214,49 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     'radius': 500.0,
   };
 
-  Fields? _savedAt(LatLng point) {
-    final alarms = ref.read(libraryProvider('alarms')).valueOrNull ?? [];
-    for (final alarm in alarms) {
-      if (_point(alarm) == point) return alarm;
+  Future<Fields?> _savedAt(LatLng point) async {
+    try {
+      final rows = await Native.send('list', {'kind': 'alarms'});
+      if (rows is! List) throw const FormatException();
+      Fields? match;
+      for (final row in rows) {
+        final alarm = Map<String, Object?>.from(row as Map);
+        final coordinate = _point(alarm);
+        if (coordinate == null || alarm['id'] is! int) {
+          throw const FormatException();
+        }
+        if (coordinate == point) match ??= alarm;
+      }
+      return match;
+    } catch (_) {
+      throw PlatformException(
+        code: 'alarm_list_unverified',
+        message:
+            'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
+      );
     }
-    return null;
+  }
+
+  Future<void> _selectPoint(Fields draft, {bool center = true}) =>
+      _run(() async {
+        final saved = await _savedAt(_point(draft)!);
+        if (mounted && _tab == 0 && !_showTrip) {
+          _select(saved ?? draft, center: center);
+        }
+      });
+
+  Future<void> _createAt(Fields draft) async {
+    var canCreate = false;
+    await _run(() async {
+      final saved = await _savedAt(_point(draft)!);
+      if (!mounted || _tab != 0 || _showTrip) return;
+      if (saved == null) {
+        canCreate = true;
+      } else {
+        _select(saved);
+      }
+    });
+    if (mounted && canCreate) await _edit(draft);
   }
 
   void _select(Fields item, {bool center = true}) {
@@ -227,7 +264,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     if (point == null) return;
     setState(() {
       _stopFollowing();
-      _draft = item['id'] != null ? item : _savedAt(point) ?? item;
+      _draft = item;
       _searchOpen = false;
       _tab = 0;
       _results = null;
@@ -412,11 +449,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       builder: (_) => const _ManualCoordinatesDialog(),
     );
     if (!mounted || point == null) return;
-    if (_savedAt(point) case final saved?) {
-      _select(saved);
-      return;
-    }
-    await _edit(_destination(point, 'Destino seleccionado'));
+    await _createAt(_destination(point, 'Destino seleccionado'));
   }
 
   Future<void> _edit(Fields item) async {
@@ -443,6 +476,19 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       row['destinationLabel']?.toString() ?? _name(row);
 
   Future<void> _saveAlarm(Fields alarm, {required bool select}) async {
+    if (alarm['id'] == null) {
+      final point = _point(alarm);
+      if (point == null) throw const FormatException();
+      final duplicate = await _savedAt(point);
+      if (!mounted) return;
+      if (duplicate != null) {
+        throw PlatformException(
+          code: 'alarm_already_saved',
+          message: 'Ya existe una alarma en estas coordenadas.',
+        );
+      }
+    }
+
     final payload = <String, Object?>{
       for (final key in const [
         'id',
@@ -894,7 +940,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
             },
             onTap: (_, point) {
               if (!_showTrip && !_busy) {
-                _select(
+                _selectPoint(
                   _destination(point, 'Destino seleccionado'),
                   center: false,
                 );
@@ -1042,7 +1088,20 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                       );
                     }
                   },
-                  child: const Text('© OpenStreetMap contributors'),
+                  child: const Text(
+                    '© OpenStreetMap contributors',
+                    style: TextStyle(
+                      color: Color(0xffdedede),
+                      fontWeight: FontWeight.w600,
+                      shadows: [
+                        Shadow(color: Colors.black, offset: Offset(-1, -1)),
+                        Shadow(color: Colors.black, offset: Offset(1, -1)),
+                        Shadow(color: Colors.black, offset: Offset(-1, 1)),
+                        Shadow(color: Colors.black, offset: Offset(1, 1)),
+                        Shadow(color: Colors.black, blurRadius: 3),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1111,7 +1170,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       ),
     );
     if (!mounted || confirmed != true) return;
-    _select({
+    await _selectPoint({
       ..._destination(point, name),
       'destinationLabel': address ?? name,
     });
@@ -1195,10 +1254,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   List<Widget> _home(AsyncValue<List<Fields>> alarms) {
     final rows = alarms.valueOrNull ?? [];
     final draft = _draft;
-    final draftPoint = _point(draft);
-    final saved =
-        draft?['id'] != null ||
-        (draftPoint != null && rows.any((row) => _point(row) == draftPoint));
     return [
       if (_showTrip) _tripPanel(),
       _mapView(rows),
@@ -1247,9 +1302,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 IconButton.filled(
                   tooltip: 'Guardar alarma',
                   style: _homeActionStyle,
-                  onPressed: _busy || saved || alarms.isLoading
+                  onPressed: _busy || draft['id'] != null
                       ? null
-                      : () => _edit(draft),
+                      : () => _createAt(draft),
                   icon: const Icon(Icons.save_outlined),
                 ),
                 IconButton.outlined(

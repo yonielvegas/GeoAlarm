@@ -17,9 +17,27 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     final writes = <Map<String, Object?>>[];
     Map<String, Object?>? alarm;
+    var listFails = false;
+    var externalDuplicate = false;
+    const verificationError =
+        'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.';
     messenger.setMockMethodCallHandler(channel, (call) async {
       switch (call.method) {
         case 'list':
+          if (call.arguments['kind'] == 'alarms' && listFails) {
+            throw PlatformException(code: 'storage');
+          }
+          if (call.arguments['kind'] == 'alarms' && externalDuplicate) {
+            return [
+              {
+                'id': 42,
+                'name': 'Guardada mientras se editaba',
+                'latitude': 8.75,
+                'longitude': -79.91,
+                'radius': 500,
+              },
+            ];
+          }
           return call.arguments['kind'] == 'alarms' && alarm != null
               ? [alarm]
               : <Object?>[];
@@ -66,6 +84,25 @@ void main() {
     await tester.pumpWidget(const GeoAlarmApp());
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
+    listFails = true;
+    await tester.tapAt(tester.getCenter(find.byType(FlutterMap)));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text(verificationError), findsOneWidget);
+    expect(find.byTooltip('Guardar alarma'), findsNothing);
+    expect(writes, isEmpty);
+    listFails = false;
+    final attribution = find.text('© OpenStreetMap contributors');
+    expect(attribution.hitTestable(), findsOneWidget);
+    expect(tester.widget<Text>(attribution).style!.shadows, isNotEmpty);
+    expect(
+      tester
+          .widget<TextButton>(
+            find.ancestor(of: attribution, matching: find.byType(TextButton)),
+          )
+          .onPressed,
+      isNotNull,
+    );
     await tap(find.byTooltip('Abrir buscador'));
     expect(find.byType(TextField), findsOneWidget);
     await tap(find.byTooltip('Cerrar buscador'));
@@ -110,6 +147,15 @@ void main() {
     await tap(find.text('Usar coordenadas'));
     expect(find.text('Ingresa un valor entre -90 y 90'), findsOneWidget);
     await tester.enterText(manualFields.first, '8,75');
+    listFails = true;
+    await tap(find.text('Usar coordenadas'));
+    expect(find.text(verificationError), findsOneWidget);
+    expect(find.byType(Form), findsNothing);
+    expect(writes, isEmpty);
+    listFails = false;
+    await tap(find.text('Manualmente'));
+    await tester.enterText(manualFields.first, '8,75');
+    await tester.enterText(manualFields.last, '-79,91');
     await tap(find.text('Usar coordenadas'));
     final form = find.byType(Form);
     final fields = find.descendant(
@@ -136,6 +182,20 @@ void main() {
       of: form,
       matching: find.text('Guardar alarma'),
     );
+    listFails = true;
+    await tap(submit);
+    expect(find.text(verificationError), findsOneWidget);
+    expect(writes, isEmpty);
+    listFails = false;
+    externalDuplicate = true;
+    await tap(submit);
+    expect(
+      find.text('Ya existe una alarma en estas coordenadas.'),
+      findsOneWidget,
+    );
+    expect(writes, isEmpty);
+    externalDuplicate = false;
+
     await tap(submit);
     expect(find.text('Error de prueba'), findsOneWidget);
     expect(find.text('Alarma de prueba'), findsOneWidget);
