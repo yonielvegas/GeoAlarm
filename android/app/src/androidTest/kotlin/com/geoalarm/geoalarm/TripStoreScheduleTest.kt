@@ -23,7 +23,8 @@ class TripStoreScheduleTest {
             val paused = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
             store.setAlarmState(paused, "today")
             store.save("alarms", null, destination, changes = mapOf("enabled" to true, "days" to 2))
-            store.save("alarms", null, destination)
+            val disabled = store.save("alarms", null, destination)
+            store.setAlarmState(disabled, "always")
             store.start(destination)
             eligible
         }
