@@ -1,5 +1,6 @@
 import 'dart:ui' show ImageFilter;
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 abstract final class GlassTheme {
@@ -115,8 +116,10 @@ class GlassCard extends StatelessWidget {
 Future<T?> showGlassDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool barrierDismissible = true,
 }) => showDialog<T>(
   context: context,
+  barrierDismissible: barrierDismissible,
   barrierColor: const Color(0x99040a15),
   builder: (context) => BackdropFilter(
     filter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),

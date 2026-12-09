@@ -1642,7 +1642,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   Widget build(BuildContext context) {
     final tab = _showTrip ? 0 : _tab;
     final alarms = ref.watch(libraryProvider('alarms'));
-    final scheme = Theme.of(context).colorScheme;
     if (tab != 0) _mapReady = false;
     final mapVisible = tab == 0 && (ModalRoute.isCurrentOf(context) ?? true);
     _syncMapLocations(mapVisible && _foreground && _attached);
