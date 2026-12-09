@@ -71,21 +71,30 @@ void main() {
           ...fields,
         });
         ids.add(saved!['id'] as int);
-        expect(saved, containsPair('enabled', false));
+        expect(saved, containsPair('enabled', true));
         for (final entry in fields.entries) {
           expect(saved, containsPair(entry.key, entry.value));
         }
       }
       expect(ids.toSet(), hasLength(5));
+      await channel.invokeMethod<Object?>('setAlarmState', {
+        'id': ids.first,
+        'mode': 'always',
+      });
       final edited = await channel.invokeMapMethod<String, Object?>('save', {
         'kind': 'alarms',
         ...destination,
         'id': ids.first,
         'name': 'Destino editado',
+        'latitude': 1.0,
+        'longitude': 2.0,
         'radius': 900.0,
         'days': 65,
       });
       expect(edited, containsPair('id', ids.first));
+      expect(edited, containsPair('enabled', false));
+      expect(edited, containsPair('latitude', destination['latitude']));
+      expect(edited, containsPair('longitude', destination['longitude']));
       expect(edited, containsPair('name', 'Destino editado'));
       expect(edited, containsPair('radius', 900.0));
       expect(edited, containsPair('days', 65));

@@ -193,7 +193,13 @@ internal class TripStore(
         }
         if (table == "alarms") {
             val now = System.currentTimeMillis()
-            if (id == null) values.put("createdAt", now)
+            if (id == null) {
+                values.put("createdAt", now)
+                values.put("enabled", true)
+            } else {
+                values.remove("latitude")
+                values.remove("longitude")
+            }
             values.put("updatedAt", now)
             for (field in listOf("enabled", "favorite", "sound", "vibration")) {
                 if (changes.containsKey(field)) {
