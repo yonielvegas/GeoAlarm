@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../domain/geofence.dart';
 import 'alarm_tone_field.dart';
+import 'alarm_cards.dart';
 import 'glass.dart';
 import 'history.dart';
 import 'native.dart';
@@ -556,7 +557,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   String _today() => DateTime.now().toIso8601String().split('T').first;
 
   Future<void> _deleteAlarm(Fields row) async {
-    if (!await _confirm('¿Eliminar ${_name(row)}?', 'Eliminar') || !mounted) {
+    final confirmed = await confirmAlarmDeletion(context, _name(row));
+    if (confirmed != true || !mounted) {
       return;
     }
     await _run(() async {
@@ -569,25 +571,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       _refreshSchedule();
     });
   }
-
-  Future<bool> _confirm(String title, String action) async =>
-      await showGlassDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Volver'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ??
-      false;
 
   void _simulate() {
     final draft = _draft;
@@ -1267,102 +1250,65 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     },
   );
 
-  List<Widget> _alarms(AsyncValue<List<Fields>> alarms) => [
-    _section('Tus geocercas'),
-    const Text('Cada alarma vigila todo el día en las fechas seleccionadas.'),
-    const SizedBox(height: 8),
-    ..._rows(
-      alarms.whenData(
-        (rows) => [
-          ...rows.where((row) => row['id'] == _highlightedAlarm),
-          ...rows.where((row) => row['id'] != _highlightedAlarm),
+  List<Widget> _alarms(AsyncValue<List<Fields>> alarms) => alarms.when(
+    loading: () => [const Center(child: CircularProgressIndicator())],
+    error: (error, _) => [
+      Text(_message(error)),
+      TextButton(onPressed: _refreshSchedule, child: const Text('Reintentar')),
+    ],
+    data: (rows) {
+      if (rows.isEmpty) {
+        return [
+          _glass(const Text('Crea una alarma eligiendo un destino en Inicio.')),
+        ];
+      }
+      final favorites = rows.where((row) => _flag(row, 'favorite')).toList();
+      final others = rows.where((row) => !_flag(row, 'favorite')).toList();
+      void prioritize(List<Fields> group) {
+        final index = group.indexWhere((row) => row['id'] == _highlightedAlarm);
+        if (index > 0) group.insert(0, group.removeAt(index));
+      }
+
+      prioritize(favorites);
+      prioritize(others);
+      return [
+        if (favorites.isNotEmpty) ...[
+          _section('Favoritas'),
+          ...favorites.map(_alarmCard),
         ],
-      ),
-      'Crea una alarma eligiendo un destino en Inicio.',
-      _alarmCard,
-    ),
-  ];
+        if (others.isNotEmpty) ...[
+          if (favorites.isNotEmpty) const Divider(),
+          _section(favorites.isEmpty ? 'Tus geocercas' : 'Otras alarmas'),
+          ...others.map(_alarmCard),
+        ],
+      ];
+    },
+  );
 
   Widget _alarmCard(Fields row) {
+    final weekday = DateTime.now().weekday - 1;
     final enabled = _flag(row, 'enabled');
-    final active = _flag(row, 'activeToday');
-    final paused = enabled && row['pausedDate'] == _today();
-    final selected = _highlightedAlarm == row['id'];
-    final status = active
-        ? 'Activa hoy'
-        : paused
-        ? 'Pausada hoy'
-        : enabled
-        ? 'Programada para otros días'
-        : 'Inactiva';
     final days = (row['days'] as int?) ?? 127;
-    return _glass(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(active ? Icons.alarm_on : Icons.alarm_off_outlined),
-            title: Text(_name(row)),
-            subtitle: Text(
-              '${_label(row)} · ${(row['radius'] as num).round()} m',
-            ),
-            trailing: _heart(row),
-            onTap: () =>
-                setState(() => _highlightedAlarm = selected ? null : row['id']),
-          ),
-          Text(status, style: Theme.of(context).textTheme.titleSmall),
-          Wrap(
-            spacing: 2,
-            children: [
-              for (var day = 0; day < _week.length; day++)
-                if ((days & (1 << day)) != 0)
-                  Tooltip(
-                    message: _weekNames[day],
-                    child: Chip(label: Text(_week[day])),
-                  ),
-            ],
-          ),
-          Wrap(
-            spacing: 6,
-            children: [
-              FilledButton.tonalIcon(
-                onPressed: _busy ? null : () => _changeState(row),
-                icon: Icon(enabled && !paused ? Icons.pause : Icons.play_arrow),
-                label: Text(
-                  paused
-                      ? 'Opciones de pausa'
-                      : enabled
-                      ? 'Desactivar'
-                      : 'Activar',
-                ),
-              ),
-              IconButton(
-                tooltip: 'Editar alarma',
-                onPressed: _busy ? null : () => _edit(row),
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                tooltip: 'Eliminar alarma',
-                onPressed: _busy ? null : () => _deleteAlarm(row),
-                icon: const Icon(Icons.delete_outline),
-              ),
-            ],
-          ),
-          if (selected)
-            Wrap(
-              spacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _select(row),
-                  icon: const Icon(Icons.map_outlined),
-                  label: const Text('Ver en el mapa'),
-                ),
-              ],
-            ),
-        ],
-      ),
-      highlighted: selected,
+    final activeToday =
+        enabled &&
+        (days & (1 << weekday)) != 0 &&
+        row['pausedDate'] != _today();
+    return AlarmCard(
+      key: ValueKey(row['id'] as int),
+      name: _name(row),
+      destination: _label(row),
+      radius: (row['radius'] as num).round(),
+      days: days,
+      today: weekday,
+      activeToday: activeToday,
+      enabled: enabled,
+      favorite: _flag(row, 'favorite'),
+      highlighted: _highlightedAlarm == row['id'],
+      onFavorite: _busy ? null : () => _favorite(row),
+      onToggle: _busy ? null : () => _changeState(row),
+      onDelete: _busy ? null : () => _deleteAlarm(row),
+      onEdit: _busy ? null : () => _edit(row),
+      onMap: _busy ? null : () => _select(row),
     );
   }
 
@@ -1699,6 +1645,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     ? null
                     : (value) {
                         setState(() => _tab = value);
+                        if (value == 1) _refreshSchedule();
                         _revealTrip();
                       },
                 destinations: const [
