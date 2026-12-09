@@ -48,7 +48,7 @@ void main() {
             if (fields['id'] == 41 && alarm != null) ...alarm!,
             ...fields,
             'id': 41,
-            'enabled': false,
+            'enabled': fields['id'] == null ? true : alarm!['enabled'],
           };
         default:
           throw MissingPluginException(call.method);
@@ -71,6 +71,16 @@ void main() {
     expect(find.text('Manualmente'), findsOneWidget);
     expect(find.byIcon(Icons.pin_drop_outlined), findsOneWidget);
     await tap(find.text('Manualmente'));
+    final manualFields = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextFormField),
+    );
+    await tester.enterText(manualFields.first, '91');
+    await tester.enterText(manualFields.last, '-79,91');
+    await tap(find.text('Usar coordenadas'));
+    expect(find.text('Ingresa un valor entre -90 y 90'), findsOneWidget);
+    await tester.enterText(manualFields.first, '8,75');
+    await tap(find.text('Usar coordenadas'));
     final form = find.byType(Form);
     final fields = find.descendant(
       of: form,
@@ -78,8 +88,20 @@ void main() {
     );
     final name = fields.first;
     await tester.enterText(name, 'Alarma de prueba');
-    await tester.enterText(fields.at(2), '8.75');
-    await tester.enterText(fields.at(3), '-79.91');
+    void expectLockedCoordinates() {
+      for (final (index, value) in [(2, '8.75'), (3, '-79.91')]) {
+        final field = tester.widget<TextField>(
+          find.descendant(
+            of: fields.at(index),
+            matching: find.byType(TextField),
+          ),
+        );
+        expect(field.readOnly, isTrue);
+        expect(field.controller!.text, value);
+      }
+    }
+
+    expectLockedCoordinates();
     final submit = find.descendant(
       of: form,
       matching: find.text('Guardar alarma'),
@@ -94,6 +116,8 @@ void main() {
     expect(form, findsNothing);
     expect(writes[1], writes[0]);
     expect(alarm!['id'], 41);
+    expect(alarm!['enabled'], isTrue);
+    alarm!['enabled'] = false;
     expect(find.text('Sugerencia de prueba'), findsNothing);
     final map = tester.widget<FlutterMap>(find.byType(FlutterMap));
     expect(map.mapController!.camera.center.latitude, closeTo(8.75, .0001));
@@ -122,11 +146,14 @@ void main() {
     await tap(find.text('Alarmas'));
     expect(find.text('Alarma de prueba'), findsOneWidget);
     await tap(find.byTooltip('Editar alarma'));
+    expectLockedCoordinates();
     await tester.enterText(name, 'Alarma editada');
     await tap(find.descendant(of: form, matching: find.byTooltip('Martes')));
     await tap(find.text('Guardar cambios'));
     expect(writes.last['id'], 41);
     expect(writes.last['days'], 125);
+    expect(writes.last.containsKey('enabled'), isFalse);
+    expect(alarm!['enabled'], isFalse);
     expect(find.text('Alarma editada'), findsOneWidget);
     expect(find.text('Alarma de prueba'), findsNothing);
     await tap(find.text('Inicio'));
