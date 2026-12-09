@@ -1921,6 +1921,10 @@ class _DestinationFormState extends State<_DestinationForm> {
   final _form = GlobalKey<FormState>();
   late final _name = _identityController('name');
   late final _label = _identityController('destinationLabel');
+  bool get _requiresLabel =>
+      widget.initial?['id'] == null ||
+      (widget.initial?['destinationLabel']?.toString().trim().isNotEmpty ??
+          false);
   late final _latitude = _controller('latitude');
   late int _days = widget.initial?['days'] as int? ?? 127;
   late double _radius = (widget.initial?['radius'] as num?)?.toDouble() ?? 500;
@@ -1981,7 +1985,7 @@ class _DestinationFormState extends State<_DestinationForm> {
         'latitude': _parseCoordinate(_latitude.text)!,
         'longitude': _parseCoordinate(_longitude.text)!,
         'radius': _radius,
-        'destinationLabel': label,
+        if (label.isNotEmpty) 'destinationLabel': label,
         'days': _days,
         'sound': _sound,
         'vibration': _vibration,

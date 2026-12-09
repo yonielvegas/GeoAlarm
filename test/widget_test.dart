@@ -315,7 +315,7 @@ void main() {
             ),
           )
           .color,
-      alarmStateColor(tester.element(removeFavorite), false),
+      const Color(0xffff173d),
     );
     await tap(find.text('Inicio'));
     expect(find.byTooltip('Quitar de favoritos'), findsNothing);
@@ -324,6 +324,21 @@ void main() {
     await tap(find.byTooltip('Quitar de favoritos').first);
     expect(writes.last, {'id': 41, 'favorite': false, 'kind': 'alarms'});
     expect(find.byTooltip('Añadir a favoritos'), findsWidgets);
+
+    alarm!['destinationLabel'] = null;
+    await tap(find.text('Inicio'));
+    await tap(find.text('Alarmas'));
+    final expandLegacy = find.byTooltip('Expandir alarma');
+    if (expandLegacy.evaluate().isNotEmpty) await tap(expandLegacy.first);
+    await tap(find.byTooltip('Editar alarma'));
+    expect(tester.widget<TextFormField>(destination).controller!.text, isEmpty);
+    await tap(find.descendant(of: form, matching: find.byTooltip('Lunes')));
+    await tap(find.text('Guardar cambios'));
+    expect(form, findsNothing);
+    expect(writes.last['id'], 41);
+    expect(writes.last['days'], 124);
+    expect(writes.last['destinationLabel'], isNull);
+    expect(alarm!['enabled'], isFalse);
   });
 
   testWidgets('GeoAlarm abre sin red y con almacenamiento vacío', (
