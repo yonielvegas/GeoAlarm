@@ -214,12 +214,20 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     'radius': 500.0,
   };
 
+  Fields? _savedAt(LatLng point) {
+    final alarms = ref.read(libraryProvider('alarms')).valueOrNull ?? [];
+    for (final alarm in alarms) {
+      if (_point(alarm) == point) return alarm;
+    }
+    return null;
+  }
+
   void _select(Fields item, {bool center = true}) {
     final point = _point(item);
     if (point == null) return;
     setState(() {
       _stopFollowing();
-      _draft = item;
+      _draft = item['id'] != null ? item : _savedAt(point) ?? item;
       _searchOpen = false;
       _tab = 0;
       _results = null;
@@ -404,6 +412,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       builder: (_) => const _ManualCoordinatesDialog(),
     );
     if (!mounted || point == null) return;
+    if (_savedAt(point) case final saved?) {
+      _select(saved);
+      return;
+    }
     await _edit(_destination(point, 'Destino seleccionado'));
   }
 
@@ -1115,8 +1127,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     minimumSize: WidgetStatePropertyAll(Size.square(48)),
   );
 
-  Widget _searchOverlay() => _glass(
-    SingleChildScrollView(
+  Widget _searchOverlay() => GlassCard(
+    elevated: true,
+    blur: true,
+    padding: const EdgeInsets.all(8),
+    child: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1175,7 +1190,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         ],
       ),
     ),
-    highlighted: true,
   );
 
   List<Widget> _home(AsyncValue<List<Fields>> alarms) {
