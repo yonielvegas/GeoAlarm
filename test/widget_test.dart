@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geoalarm/main.dart';
+import 'package:geoalarm/presentation/alarm_cards.dart';
 
 void main() {
   testWidgets('Guardar conserva el formulario tras un error y edita el ID', (
@@ -184,7 +185,13 @@ void main() {
     expect(writes, hasLength(2));
 
     await tap(find.text('Alarmas'));
-    expect(find.text('Alarma de prueba'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is AlarmCard && widget.name == 'Alarma de prueba',
+      ),
+      findsOneWidget,
+    );
+    await tap(find.byTooltip('Expandir alarma').first);
     await tap(find.byTooltip('Editar alarma'));
     expectLockedCoordinates();
     await tester.enterText(name, 'Alarma editada');
@@ -194,13 +201,23 @@ void main() {
     expect(writes.last['days'], 125);
     expect(writes.last.containsKey('enabled'), isFalse);
     expect(alarm!['enabled'], isFalse);
-    expect(find.text('Alarma editada'), findsOneWidget);
-    expect(find.text('Alarma de prueba'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is AlarmCard && widget.name == 'Alarma editada',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is AlarmCard && widget.name == 'Alarma de prueba',
+      ),
+      findsNothing,
+    );
     await tap(find.text('Inicio'));
     expect(find.text('Alarma editada'), findsOneWidget);
 
     await tap(find.text('Alarmas'));
-    final addFavorite = find.byTooltip('Guardar en favoritos').first;
+    final addFavorite = find.byTooltip('Añadir a favoritos').first;
     expect(
       tester
           .widget<Icon>(
@@ -307,7 +324,7 @@ void main() {
       'latitude': 8.87,
       'longitude': -79.77,
       'radius': 400.0,
-      'days': 1 | (1 << 2) | (1 << 4),
+      'days': 1 | (1 << 2) | (1 << 4) | (1 << (DateTime.now().weekday - 1)),
       'enabled': true,
       'activeToday': true,
       'favorite': true,
@@ -348,28 +365,31 @@ void main() {
     await tester.tap(find.byTooltip('Abrir La Espiga'));
     await tester.pumpAndSettle();
 
+    expect(find.byType(Switch), findsNothing);
+    final arrow = find.byTooltip('Expandir alarma');
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
     expect(find.text('Activa hoy'), findsOneWidget);
-    expect(find.byTooltip('Lunes'), findsOneWidget);
-    expect(find.byTooltip('Miércoles'), findsOneWidget);
-    expect(find.byTooltip('Viernes'), findsOneWidget);
-    expect(find.byTooltip('Martes'), findsNothing);
+    expect(find.byTooltip('Lunes: programado'), findsOneWidget);
+    expect(find.byTooltip('Miércoles: programado'), findsOneWidget);
+    expect(find.byTooltip('Viernes: programado'), findsOneWidget);
     expect(find.byTooltip('Quitar de favoritos'), findsOneWidget);
     expect(find.text('Iniciar viaje manual'), findsNothing);
 
-    await tester.tap(find.text('Desactivar'));
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     expect(modes, isEmpty);
 
-    await tester.tap(find.text('Desactivar'));
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Desactivar solo por hoy'));
     await tester.pumpAndSettle();
-    expect(find.text('Pausada hoy'), findsOneWidget);
+    expect(find.text('Desactiva hoy'), findsOneWidget);
     expect(find.text('Iniciar viaje manual'), findsNothing);
 
-    await tester.tap(find.text('Opciones de pausa'));
+    await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Desactivar siempre'));
     await tester.pumpAndSettle();

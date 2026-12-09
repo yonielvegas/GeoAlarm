@@ -45,9 +45,8 @@ class _AlarmToneFieldState extends State<AlarmToneField> {
   }
 
   void _message(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _select(String source) => _run(() async {
