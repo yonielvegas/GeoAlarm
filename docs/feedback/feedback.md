@@ -23,3 +23,10 @@ El director confirmó que el diseño era aceptable. En su teléfono, la simulaci
 ## Validación física posterior a 0.2.1
 
 El director confirmó que la simulación ya reproduce sonido y vibración correctamente en su teléfono. Solicitó conservarla y centrar la última revisión en la supervisión programada con pantalla apagada, sin la actividad visible y tras reiniciar.
+
+
+## 2026-12-09 · Recorrido físico en HONOR Magic5 Lite
+
+El director informó que, con la configuración recomendada, GeoAlarm recuperó automáticamente el monitoreo al reiniciar y reconoció destinos en recorridos reales. El APK instalado no se identificó durante esa prueba. Al pasar por debajo de una alarma desde el Metro subterráneo, la alarma no sonó. Una posición GPS no disponible o no válida es una explicación posible. No hubo registros suficientes para confirmar la causa. La iteración 0.3.1 conserva el motor GPS.
+
+La distribución de Historial fue aprobada visualmente. El feedback adicional se registra en #22–#26. Siguen pendientes los escenarios completos de reinicio, cruces consecutivos con pantalla apagada y confirmación en el APK 0.3.1+6.

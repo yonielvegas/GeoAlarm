@@ -117,3 +117,10 @@ Codex integró los ocho incrementos en test/geoalarm-0.3.0, commit 8cc8da8. Corr
 
 Formato, análisis, 24 pruebas Flutter con cobertura, 22 pruebas instrumentadas en Android 16 y CI candidata 48119896020 aprobados. El APK release 0.3.0+5 se copió como GeoAlarm-Android.apk. Paquete y certificado verificados contra 0.2.2+4. SHA-256 EABDB32C777B05671A30EB26623B2DBB1AC4CF881291F043900948370D09FE13. Ni el emulador ni los tests acreditan el funcionamiento físico en el HONOR. Se mantienen abiertas las issues y la integración a main queda para aprobación humana.
 Flutter también completó 6/6 pruebas de integración en el emulador Android 16 con el ejecutor oficial, incluida la cancelación del audio pendiente y el tono alternativo.
+
+
+## 2026-12-09 · Inicio de 0.3.1+6
+
+Codex consultó #22–#26 y el feedback de #7, #8 y #13 mediante GitHub MCP. Comparó las ramas remotas #7 y #13 con 8cc8da8. Las diferencias pendientes eran integraciones de CI o de la dependencia de tonos; la candidata anterior ya contenía los cambios funcionales y las pruebas de recuperación e historial.
+
+Socrates (rol Ohm) recibió #22 y #25; Helmholtz (rol Meitner), #23; Noether (rol Sagan), #24 y #26. Erdos (rol Lovelace) preparó la revisión independiente. Cada issue parte de 8cc8da8 en un worktree dedicado. Se acordó un componente compartido GlassCard y conservar el guardado confirmado y la entrada manual como flujo separado. Las validaciones de esta iteración se registrarán a partir de la candidata integrada.
