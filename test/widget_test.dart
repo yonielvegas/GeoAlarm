@@ -309,7 +309,7 @@ void main() {
     expect(find.byTooltip('Quitar de favoritos'), findsWidgets);
     await tap(find.byTooltip('Quitar de favoritos').first);
     expect(writes.last, {'id': 41, 'favorite': false, 'kind': 'alarms'});
-    expect(find.byTooltip('Guardar en favoritos'), findsWidgets);
+    expect(find.byTooltip('Añadir a favoritos'), findsWidgets);
   });
 
   testWidgets('GeoAlarm abre sin red y con almacenamiento vacío', (
