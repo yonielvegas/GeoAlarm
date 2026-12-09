@@ -25,17 +25,13 @@ void main() {
     };
 
     final history = [
-      arrival('Antes de medianoche', DateTime(2026, 12, 13, 23, 55)),
+      arrival('Antes de medianoche', DateTime(2026, 12, 13, 20, 35, 17)),
       arrival('Alarma anterior', null),
       arrival('Simulación', DateTime(2026, 12, 14, 14), simulated: true),
-      arrival('Después de medianoche', DateTime(2026, 12, 14, 0, 5)),
+      arrival('Después de medianoche', DateTime(2026, 12, 14)),
       arrival('Cancelación', DateTime(2026, 12, 15), phase: 'cancelled'),
       arrival('Viaje activo', null, phase: 'active'),
-      arrival(
-        'Llegada actual',
-        DateTime(2026, 12, 14, 10, 30),
-        phase: 'triggered',
-      ),
+      arrival('Llegada actual', DateTime(2026, 12, 14, 12), phase: 'triggered'),
     ];
     const channel = MethodChannel('geoalarm/native');
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -62,8 +58,9 @@ void main() {
     expect(find.text('13 de diciembre de 2026'), findsOneWidget);
     expect(find.text('Fecha de activación desconocida'), findsOneWidget);
     expect(find.text('Hora de activación desconocida'), findsOneWidget);
-    expect(find.text('10:30'), findsOneWidget);
-    expect(find.text('00:05'), findsOneWidget);
+    expect(find.text('12:00:00 PM'), findsOneWidget);
+    expect(find.text('12:00:00 AM'), findsOneWidget);
+    expect(find.text('08:35:17 PM'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Llegada actual')).dy,
       lessThan(tester.getTopLeft(find.text('Después de medianoche')).dy),
