@@ -1120,22 +1120,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   Widget _section(String title) =>
       Text(title, style: Theme.of(context).textTheme.titleMedium);
 
-  Widget _heart(Fields row) {
-    final favorite = _flag(row, 'favorite');
-    return IconButton(
-      tooltip: favorite ? 'Quitar de favoritos' : 'Guardar en favoritos',
-      onPressed: _busy ? null : () => _favorite(row),
-      icon: Icon(
-        favorite ? Icons.favorite : Icons.favorite_border,
-        color: favorite
-            ? (Theme.of(context).brightness == Brightness.dark
-                  ? Colors.redAccent.shade100
-                  : Colors.red.shade700)
-            : Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-    );
-  }
-
   Future<void> _confirmResult(Fields result) async {
     final point = _point(result);
     if (point == null) return;
@@ -1309,29 +1293,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       ],
     ];
   }
-
-  List<Widget> _rows(
-    AsyncValue<List<Fields>> state,
-    String empty,
-    Widget Function(Fields) buildRow, {
-    bool Function(Fields)? filter,
-    String kind = 'alarms',
-  }) => state.when(
-    loading: () => [const Center(child: CircularProgressIndicator())],
-    error: (error, _) => [
-      Text(_message(error)),
-      TextButton(
-        onPressed: () => ref.invalidate(libraryProvider(kind)),
-        child: const Text('Reintentar'),
-      ),
-    ],
-    data: (rows) {
-      final visible = filter == null ? rows : rows.where(filter).toList();
-      return visible.isEmpty
-          ? [_glass(Text(empty))]
-          : visible.map(buildRow).toList();
-    },
-  );
 
   List<Widget> _alarms(AsyncValue<List<Fields>> alarms) => alarms.when(
     loading: () => [const Center(child: CircularProgressIndicator())],

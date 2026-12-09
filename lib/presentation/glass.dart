@@ -35,7 +35,7 @@ class GlassBackground extends StatelessWidget {
               : const [Color(0xfff9fcff), Color(0xffccdef6), Color(0xff9bb9df)],
         ),
       ),
-      child: child,
+      child: SizedBox.expand(child: child),
     );
   }
 }
