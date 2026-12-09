@@ -301,7 +301,7 @@ void main() {
             ),
           )
           .color,
-      Colors.red.shade700,
+      alarmStateColor(tester.element(removeFavorite), false),
     );
     await tap(find.text('Inicio'));
     expect(find.byTooltip('Quitar de favoritos'), findsNothing);
