@@ -2040,7 +2040,8 @@ class _DestinationFormState extends State<_DestinationForm> {
             TextFormField(
               controller: _label,
               decoration: const InputDecoration(labelText: 'Destino'),
-              validator: (value) => value == null || value.trim().isEmpty
+              validator: (value) =>
+                  _requiresLabel && (value == null || value.trim().isEmpty)
                   ? 'Introduce el destino'
                   : null,
             ),

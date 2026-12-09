@@ -268,6 +268,14 @@ void main() {
     await tap(find.byTooltip('Expandir alarma').first);
     await tap(find.byTooltip('Editar alarma'));
     expectLockedCoordinates();
+    expect(
+      tester.widget<TextFormField>(name).controller!.text,
+      'Alarma de prueba',
+    );
+    expect(
+      tester.widget<TextFormField>(destination).controller!.text,
+      'Campus Central',
+    );
     await tester.enterText(name, 'Alarma editada');
     await tap(find.descendant(of: form, matching: find.byTooltip('Martes')));
     await tap(find.text('Guardar cambios'));
