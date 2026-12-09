@@ -124,3 +124,10 @@ Flutter también completó 6/6 pruebas de integración en el emulador Android 16
 Codex consultó #22–#26 y el feedback de #7, #8 y #13 mediante GitHub MCP. Comparó las ramas remotas #7 y #13 con 8cc8da8. Las diferencias pendientes eran integraciones de CI o de la dependencia de tonos; la candidata anterior ya contenía los cambios funcionales y las pruebas de recuperación e historial.
 
 Socrates (rol Ohm) recibió #22 y #25; Helmholtz (rol Meitner), #23; Noether (rol Sagan), #24 y #26. Erdos (rol Lovelace) preparó la revisión independiente. Cada issue parte de 8cc8da8 en un worktree dedicado. Se acordó un componente compartido GlassCard y conservar el guardado confirmado y la entrada manual como flujo separado. Las validaciones de esta iteración se registrarán a partir de la candidata integrada.
+
+
+## 2026-12-09 · Integración y cierre de 0.3.1+6
+
+Socrates entregó Glass y tarjetas (#22/PR #28, #25/PR #31). Helmholtz entregó las altas habilitadas y coordenadas protegidas (#23/PR #27). Noether entregó Inicio y hora local (#24/PR #30, #26/PR #29). Erdos revisó la candidata y verificó las correcciones de duplicados, atribución y legibilidad a 320 dp. Codex integró, resolvió los solapamientos, ajustó las aserciones de favorito y el fixture de arranque, y verificó las capturas. Evidencias de código en b5c2904, b421de6, 2177829, b59c85b y 458ec70.
+
+Herramientas usadas: GitHub MCP, Git, Flutter/Dart, Gradle, ADB y apksigner. Candidata 6d35422 en test/geoalarm-0.3.1. Pasaron formato, análisis, 28 Flutter, 6 de integración y 22 Android instrumentadas. Un fallo de captura por desconexión del emulador se recuperó mediante widgets headless con Roboto e iconos Material. El APK conserva paquete y certificado. La revisión física de 0.3.1 queda pendiente; main no fue integrada.

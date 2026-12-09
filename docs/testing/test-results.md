@@ -23,3 +23,18 @@ SHA-256 del APK local: `c59c3017d826ef2cf84e82ef32eae0d03a0a04c05824b13b831e816b
 Para reproducir los casos físicos y registrar evidencia, véase el [plan de pruebas](test-plan.md). Incidencias relacionadas del SDK: [registro de plugins al compilar sin pub](https://github.com/flutter/flutter/issues/169336) y [comparador de integración sin DDS](https://github.com/flutter/flutter/issues/187984).
 
 La iteración posterior se registra en [resultados de GeoAlarm 0.2](test-results-0.2.md).
+
+
+## GeoAlarm 0.3.1+6 · 6d35422
+
+| Comprobación | Resultado |
+|---|---|
+| Formato y análisis estático | Aprobados |
+| Flutter unitarias y widgets con cobertura | 28/28 |
+| Integración Flutter en emulador Android 16 | 6/6 |
+| Instrumentación Android 16 | 22/22 después de preparar explícitamente la alarma desactivada en el fixture de arranque |
+| APK release | Compilado. Paquete com.geoalarm.geoalarm, versión 0.3.1, código 6, certificado coincidente con 0.3.0+5 |
+| Evidencias visuales | Nueve estados y referencia anterior, revisados en Flutter headless. El emulador se desconectó durante el intento de captura |
+| Aceptación física | Pendiente en HONOR Magic5 Lite |
+
+SHA-256 del APK: 45C8FFAD27D80FF4C124999EFB32085F38371CDE18C7D7FC77B7B3108963CA33. [Ejecución CI de la candidata](https://github.com/yonielvegas/GeoAlarm/actions/runs/48374288532). [Capturas y método](evidence/0.3.1/README.md).
