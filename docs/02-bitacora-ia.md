@@ -74,3 +74,10 @@ Seguimiento de revisión #14. Si el GPS está apagado al arrancar, el servicio i
 - Flutter 3.50.2: 22 pruebas focalizadas de widget y geocerca aprobadas. `flutter analyze --no-pub` sin hallazgos. Gradle compiló los APK de depuración de la app y de instrumentación con las herramientas instaladas.
 - Las pruebas Android cubren el fallback ante una URI inaccesible y la persistencia independiente de dos tonos tras migrar desde SQLite v2. Su ejecución requiere un dispositivo Android. Queda pendiente validar la llegada con la pantalla apagada y música en un teléfono físico.
 - Revisión de audio. La vibración empieza antes de solicitar foco o abrir el tono. La apertura se ejecuta fuera del hilo principal y `MediaPlayer.prepareAsync` completa la carga. El tiempo límite es de tres segundos por fuente y quince segundos para el foco diferido. Detener invalida el intento, cancela la apertura y libera el foco. Se agregaron controles de foco diferido y denegado en Flutter y casos Android de cancelación y fallback.
+
+
+## Retoques físicos · GeoAlarm 0.3.2+7 (#32)
+
+El director aceptó la identidad Glass de 0.3.1 en el teléfono y pidió recuperar favoritas en Inicio, compactar la búsqueda, aclarar Guardar, alinear días/radio y ajustar las acciones de las tarjetas. También pidió que una alarma nueva solicite nombre y destino por separado. Se conservaron GPS, servicio, audio, Historial y Ajustes.
+
+Codex consultó #32 por GitHub MCP y confirmó 6d35422 como base integrada. Heisenberg (rol Sagan) recibió Inicio; Kuhn (rol Ohm), tarjetas; Mencius (rol Meitner), validación del punto de escritura SQLite. Nash (rol Lovelace) recibió la revisión independiente. Los cambios se reúnen en feat/32-final-ux-refinements, con un solo PR. No se requiere una migración.
