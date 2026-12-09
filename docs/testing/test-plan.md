@@ -80,3 +80,11 @@ Para cada pasada anotar ID, condiciones, hora de inicio, arranque del servicio, 
 - La ubicación aproximada también limita la precisión en segundo plano. Desde API 33, la denegación de notificaciones afecta su publicación. Android sigue exigiendo una notificación para iniciar el servicio en primer plano. [Permisos de ubicación](https://developer.android.com/develop/sensors-and-location/location/permissions) · [Permiso de notificaciones](https://developer.android.com/develop/ui/compose/notifications/notification-permission)
 - La gestión manual de inicio y actividad en segundo plano depende de los ajustes disponibles en la compilación. [Soporte oficial de HONOR](https://www.honor.com/uk/support/content/en-us00414587/)
 - Con target Android 15, solicitar foco de audio exige app activa en primer plano o servicio en primer plano. Una URI persistida puede perder acceso si el documento se mueve o elimina. [Foco de audio](https://developer.android.com/media/optimize/audio-focus) · [Selector y permisos URI](https://developer.android.com/training/data-storage/shared/documents-files)
+
+
+## Prueba física final 0.3.1+6 · HONOR Magic5 Lite
+
+1. Instalar el APK encima de 0.3.0+5. Confirmar que continúan alarmas, favoritos, pausas y tonos guardados.
+2. Crear desde mapa, búsqueda y coordenadas manuales. Verificar solo lectura, alta habilitada, intento duplicado y edición de una alarma deshabilitada.
+3. En vertical y horizontal, revisar mapa, atribución con tiles reales, lupa, tarjeta seleccionada y controles. Expandir con texto grande, alternar favorito, cancelar borrado y confirmar con una alarma de prueba.
+4. Reiniciar sin abrir GeoAlarm. Confirmar notificación y primera lectura válida. Recorrer geocercas con GPS utilizable, pantalla apagada, música y sin red; confirmar continuidad, sonido/vibración e historial AM/PM. Conservar registros diagnósticos si falla. El episodio subterráneo informado carece de causa confirmada.
