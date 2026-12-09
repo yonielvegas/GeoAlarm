@@ -27,8 +27,9 @@ void main() {
       ...destination,
     });
     try {
-      final saved = (await rows('favorites'))
-          .singleWhere((row) => row['id'] == id);
+      final saved = (await rows(
+        'favorites',
+      )).singleWhere((row) => row['id'] == id);
       expect(saved['radius'], 750);
       await channel.invokeMethod<int>('save', {
         'kind': 'favorites',
@@ -37,8 +38,9 @@ void main() {
         'radius': 5000.0,
       });
       expect(
-        (await rows('favorites'))
-            .singleWhere((row) => row['id'] == id)['radius'],
+        (await rows(
+          'favorites',
+        )).singleWhere((row) => row['id'] == id)['radius'],
         5000,
       );
     } finally {
@@ -108,8 +110,9 @@ void main() {
         'favorite': true,
         'updatedAt': favorite!['updatedAt'],
       });
-      final alarms = (await rows('alarms'))
-          .where((row) => ids.contains(row['id']));
+      final alarms = (await rows(
+        'alarms',
+      )).where((row) => ids.contains(row['id']));
       expect(alarms, hasLength(5));
       expect(alarms.singleWhere((row) => row['id'] == ids.first), favorite);
     } finally {
@@ -184,14 +187,12 @@ void main() {
 
   testWidgets('Un tono inaccesible reproduce GeoAlarm sin vibrar', (_) async {
     try {
-      final result = await channel.invokeMapMethod<String, Object?>(
-        'startAlertPreview',
-        {
-          'sound': true,
-          'vibration': false,
-          'toneUri': 'content://com.geoalarm.missing/no-audio',
-        },
-      );
+      final result = await channel
+          .invokeMapMethod<String, Object?>('startAlertPreview', {
+            'sound': true,
+            'vibration': false,
+            'toneUri': 'content://com.geoalarm.missing/no-audio',
+          });
       expect(result?['audioState'], anyOf('preparing', 'focusDelayed'));
       expect(result?['vibrationRequested'], isFalse);
       final ready = await waitForAlert();
@@ -206,14 +207,12 @@ void main() {
     _,
   ) async {
     try {
-      final pending = await channel.invokeMapMethod<String, Object?>(
-        'startAlertPreview',
-        {
-          'sound': true,
-          'vibration': true,
-          'toneUri': 'content://com.geoalarm.missing/cancelled',
-        },
-      );
+      final pending = await channel
+          .invokeMapMethod<String, Object?>('startAlertPreview', {
+            'sound': true,
+            'vibration': true,
+            'toneUri': 'content://com.geoalarm.missing/cancelled',
+          });
       expect(pending?['audioState'], anyOf('preparing', 'focusDelayed'));
       expect(pending?['playing'], isFalse);
       expect(pending?['vibrationEnabled'], isTrue);
