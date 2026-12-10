@@ -145,7 +145,15 @@ internal class TripStore(
 
     fun saveAlarm(id: Long?, destination: Destination, changes: Map<*, *>): Map<String, Any?> =
         writeConfirmedAlarm {
-            save("alarms", id, destination, changes = changes)
+            if (id == null) {
+                val name = destination.name.trim()
+                val label = (changes["destinationLabel"] as? String)?.trim()
+                require(name.isNotEmpty()) { "Introduce el nombre de la alarma" }
+                require(!label.isNullOrEmpty()) { "Introduce el destino" }
+                save("alarms", null, destination.copy(name = name), changes = changes + ("destinationLabel" to label))
+            } else {
+                save("alarms", id, destination, changes = changes)
+            }
         }
 
     fun setFavorite(id: Long, favorite: Boolean): Map<String, Any?> = writeConfirmedAlarm {

@@ -85,6 +85,7 @@ class TripStoreScheduleTest {
         val expected = open().use { writer ->
             val rows = (0..4).map { index ->
                 writer.saveAlarm(null, destination.copy(name = "Parada $index", radius = 300.0 + index * 100), mapOf(
+                    "destinationLabel" to "Ubicación $index",
                     "days" to (1 shl index), "sound" to (index % 2 == 0), "vibration" to (index % 2 != 0),
                 ))
             }
@@ -120,7 +121,7 @@ class TripStoreScheduleTest {
     @Test
     fun missingIdAndInvalidConfigurationDoNotCreateOrAlterAlarms() {
         open().use { store ->
-            val saved = store.saveAlarm(null, destination, emptyMap<String, Any>())
+            val saved = store.saveAlarm(null, destination, mapOf("destinationLabel" to "Parada"))
             val id = saved.getValue("id") as Long
             val missing = runCatching { store.saveAlarm(id + 1, destination, emptyMap<String, Any>()) }
             assertTrue(missing.isFailure)
@@ -129,6 +130,46 @@ class TripStoreScheduleTest {
             }
             assertTrue(invalid.isFailure)
             assertEquals(listOf(saved), store.list("alarms"))
+        }
+    }
+
+    @Test
+    fun newAlarmsRequireIndependentTrimmedNameAndDestination() {
+        open().use { store ->
+            val invalidInputs = listOf(
+                destination.copy(name = "") to mapOf("destinationLabel" to "Parada"),
+                destination.copy(name = "  ") to mapOf("destinationLabel" to "  "),
+                destination to emptyMap(),
+                destination to mapOf("destinationLabel" to null),
+                destination to mapOf("destinationLabel" to 123),
+                destination to mapOf("destinationLabel" to "  \t "),
+            )
+            for ((point, fields) in invalidInputs) {
+                val error = runCatching { store.saveAlarm(null, point, fields) }.exceptionOrNull()
+                assertTrue(error is IllegalArgumentException)
+            }
+            assertTrue(store.list("alarms").isEmpty())
+
+            val saved = store.saveAlarm(null, destination.copy(name = "  Aviso  "),
+                mapOf("destinationLabel" to "  Parada  "))
+            assertEquals("Aviso", saved["name"])
+            assertEquals("Parada", saved["destinationLabel"])
+            assertEquals(true, saved["enabled"])
+        }
+    }
+
+    @Test
+    fun legacyAlarmWithoutDestinationCanBeEditedAndFavorited() {
+        open().use { store ->
+            val id = store.save("alarms", null, destination, changes = mapOf("enabled" to false))
+            val edited = store.saveAlarm(id, destination.copy(name = "Editada"), emptyMap<String, Any>())
+            assertEquals(id, edited["id"])
+            assertEquals(false, edited["enabled"])
+            assertNull(edited["destinationLabel"])
+            val favorite = store.setFavorite(id, true)
+            assertEquals(true, favorite["favorite"])
+            assertEquals("Editada", favorite["name"])
+            assertNull(favorite["destinationLabel"])
         }
     }
 

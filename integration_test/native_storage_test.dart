@@ -61,6 +61,7 @@ void main() {
         final fields = {
           ...destination,
           'name': 'Destino $i',
+          'destinationLabel': 'Parada $i',
           'radius': 300.0 + 100 * i,
           'days': 1 << i,
           'sound': i.isEven,
@@ -122,6 +123,36 @@ void main() {
         });
       }
     }
+  }, skip: !Platform.isAndroid);
+
+  testWidgets('El puente rechaza altas con campos obligatorios vacíos', (
+    _,
+  ) async {
+    final before = await rows('alarms');
+    for (final fields in <Map<String, Object?>>[
+      {'name': '', 'destinationLabel': 'Parada'},
+      {'name': '  ', 'destinationLabel': '  '},
+      {'destinationLabel': ''},
+      {'destinationLabel': '  '},
+      {'destinationLabel': null},
+      {},
+    ]) {
+      await expectLater(
+        channel.invokeMapMethod<String, Object?>('save', {
+          'kind': 'alarms',
+          ...destination,
+          ...fields,
+        }),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'invalid_operation',
+          ),
+        ),
+      );
+    }
+    expect(await rows('alarms'), before);
   }, skip: !Platform.isAndroid);
 
   testWidgets('SQLite registra el cierre simulado en el historial', (_) async {

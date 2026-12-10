@@ -67,7 +67,9 @@ class _AlarmCardState extends State<AlarmCard> {
             message:
                 '${names[index]}: ${scheduled(index) ? 'programado' : 'sin programar'}',
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 1.5 : 4),
+              padding: compact
+                  ? EdgeInsets.only(right: index == 6 ? 0 : 3)
+                  : const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 letters[index],
                 style: TextStyle(
@@ -96,9 +98,30 @@ class _AlarmCardState extends State<AlarmCard> {
     icon: Icon(
       widget.favorite ? Icons.favorite : Icons.favorite_border,
       color: widget.favorite
-          ? alarmStateColor(context, false)
+          ? const Color(0xffff173d)
           : Theme.of(context).colorScheme.onSurfaceVariant,
     ),
+  );
+
+  Widget action(
+    String label,
+    String tooltip,
+    IconData icon,
+    VoidCallback? onPressed,
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      IconButton(
+        tooltip: tooltip,
+        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        onPressed: onPressed,
+        icon: Icon(icon),
+      ),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ),
+    ],
   );
 
   @override
@@ -127,53 +150,52 @@ class _AlarmCardState extends State<AlarmCard> {
               Row(
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (expanded)
-                          name
-                        else
-                          LayoutBuilder(
-                            builder: (context, constraints) => Row(
-                              children: [
-                                Flexible(child: name),
-                                const SizedBox(width: 3),
-                                ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxWidth: constraints.maxWidth * .48,
-                                  ),
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Row(
-                                      children: [
-                                        const Text('—'),
-                                        const SizedBox(width: 3),
-                                        days(compact: true),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        Row(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final radius = Text(
+                          '${widget.radius} m',
+                          style: theme.textTheme.bodySmall,
+                        );
+                        return Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                widget.destination,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  name,
+                                  Text(
+                                    widget.destination,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${widget.radius} m',
-                              style: theme.textTheme.bodySmall,
-                            ),
+                            const SizedBox(width: 6),
+                            if (expanded)
+                              radius
+                            else
+                              SizedBox(
+                                width: MediaQuery.textScalerOf(context)
+                                    .scale(84)
+                                    .clamp(0.0, constraints.maxWidth * .60)
+                                    .toDouble(),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    FittedBox(
+                                      alignment: Alignment.centerLeft,
+                                      fit: BoxFit.scaleDown,
+                                      child: days(compact: true),
+                                    ),
+                                    radius,
+                                  ],
+                                ),
+                              ),
                           ],
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
                   if (!expanded) favorite,
@@ -232,44 +254,70 @@ class _AlarmCardState extends State<AlarmCard> {
                 ),
                 const Divider(),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IconButton(
-                      tooltip: 'Eliminar alarma',
-                      onPressed: widget.onDelete,
-                      icon: Icon(Icons.delete_outline, color: inactive),
-                    ),
-                    const Spacer(),
-                    Column(
-                      children: [
-                        Semantics(
-                          label: 'Estado global de la alarma',
-                          child: Switch(
-                            value: widget.enabled,
-                            onChanged: widget.onToggle == null
-                                ? null
-                                : (_) => widget.onToggle!(),
-                            activeTrackColor: active,
-                            inactiveTrackColor: inactive,
-                            thumbColor: const WidgetStatePropertyAll(
-                              Colors.white,
+                    SizedBox(
+                      width: 80,
+                      child: Column(
+                        children: [
+                          Semantics(
+                            label: 'Estado global de la alarma',
+                            child: Switch(
+                              value: widget.enabled,
+                              onChanged: widget.onToggle == null
+                                  ? null
+                                  : (_) => widget.onToggle!(),
+                              activeTrackColor: active,
+                              inactiveTrackColor: inactive,
+                              thumbColor: const WidgetStatePropertyAll(
+                                Colors.white,
+                              ),
                             ),
                           ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              widget.enabled ? 'Activa' : 'Inactiva',
+                              style: theme.textTheme.labelSmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 152),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: action(
+                                'Editar',
+                                'Editar alarma',
+                                Icons.edit_outlined,
+                                widget.onEdit,
+                              ),
+                            ),
+                            Expanded(
+                              child: action(
+                                'Ver',
+                                'Ver en el mapa',
+                                Icons.map_outlined,
+                                widget.onMap,
+                              ),
+                            ),
+                          ],
                         ),
-                        Text(
-                          widget.enabled ? 'Activa' : 'Inactiva',
-                          style: theme.textTheme.labelSmall,
-                        ),
-                      ],
+                      ),
                     ),
                     IconButton(
-                      tooltip: 'Editar alarma',
-                      onPressed: widget.onEdit,
-                      icon: const Icon(Icons.edit_outlined),
-                    ),
-                    IconButton(
-                      tooltip: 'Ver en el mapa',
-                      onPressed: widget.onMap,
-                      icon: const Icon(Icons.map_outlined),
+                      tooltip: 'Eliminar alarma',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 48,
+                        height: 48,
+                      ),
+                      onPressed: widget.onDelete,
+                      icon: Icon(Icons.delete_outline, color: inactive),
                     ),
                   ],
                 ),

@@ -164,7 +164,20 @@ void main() {
       matching: find.byType(TextFormField),
     );
     final name = fields.first;
+    final destination = fields.at(1);
+    expect(tester.widget<TextFormField>(name).controller!.text, isEmpty);
+    expect(tester.widget<TextFormField>(destination).controller!.text, isEmpty);
+    await tester.enterText(name, '   ');
+    await tester.enterText(destination, '   ');
+    await tap(find.descendant(of: form, matching: find.text('Guardar alarma')));
+    expect(find.text('Introduce el nombre de la alarma'), findsOneWidget);
+    expect(find.text('Introduce el destino'), findsOneWidget);
+    expect(writes, isEmpty);
     await tester.enterText(name, 'Alarma de prueba');
+    await tap(find.descendant(of: form, matching: find.text('Guardar alarma')));
+    expect(find.text('Introduce el destino'), findsOneWidget);
+    expect(writes, isEmpty);
+    await tester.enterText(destination, ' Campus Central ');
     void expectLockedCoordinates() {
       for (final (index, value) in [(2, '8.75'), (3, '-79.91')]) {
         final field = tester.widget<TextField>(
@@ -208,6 +221,7 @@ void main() {
     expect(writes[1], writes[0]);
     expect(alarm!['id'], 41);
     expect(alarm!['enabled'], isTrue);
+    expect(writes.last['destinationLabel'], 'Campus Central');
     alarm!['enabled'] = false;
     expect(
       find.text('Sugerencia de prueba con un nombre muy largo para el mapa'),
@@ -254,6 +268,14 @@ void main() {
     await tap(find.byTooltip('Expandir alarma').first);
     await tap(find.byTooltip('Editar alarma'));
     expectLockedCoordinates();
+    expect(
+      tester.widget<TextFormField>(name).controller!.text,
+      'Alarma de prueba',
+    );
+    expect(
+      tester.widget<TextFormField>(destination).controller!.text,
+      'Campus Central',
+    );
     await tester.enterText(name, 'Alarma editada');
     await tap(find.descendant(of: form, matching: find.byTooltip('Martes')));
     await tap(find.text('Guardar cambios'));
@@ -301,7 +323,7 @@ void main() {
             ),
           )
           .color,
-      alarmStateColor(tester.element(removeFavorite), false),
+      const Color(0xffff173d),
     );
     await tap(find.text('Inicio'));
     expect(find.byTooltip('Quitar de favoritos'), findsNothing);
@@ -310,6 +332,21 @@ void main() {
     await tap(find.byTooltip('Quitar de favoritos').first);
     expect(writes.last, {'id': 41, 'favorite': false, 'kind': 'alarms'});
     expect(find.byTooltip('Añadir a favoritos'), findsWidgets);
+
+    alarm!['destinationLabel'] = null;
+    await tap(find.text('Inicio'));
+    await tap(find.text('Alarmas'));
+    final expandLegacy = find.byTooltip('Expandir alarma');
+    if (expandLegacy.evaluate().isNotEmpty) await tap(expandLegacy.first);
+    await tap(find.byTooltip('Editar alarma'));
+    expect(tester.widget<TextFormField>(destination).controller!.text, isEmpty);
+    await tap(find.descendant(of: form, matching: find.byTooltip('Lunes')));
+    await tap(find.text('Guardar cambios'));
+    expect(form, findsNothing);
+    expect(writes.last['id'], 41);
+    expect(writes.last['days'], 124);
+    expect(writes.last['destinationLabel'], isNull);
+    expect(alarm!['enabled'], isFalse);
   });
 
   testWidgets('GeoAlarm abre sin red y con almacenamiento vacío', (

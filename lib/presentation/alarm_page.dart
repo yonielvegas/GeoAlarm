@@ -56,6 +56,15 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   bool _tileError = false;
   bool _mapReady = false;
   bool _searchOpen = false;
+  final _saveHelp = OverlayPortalController();
+  final _saveAnchor = LayerLink();
+  Timer? _saveHelpTimer;
+
+  void _hideSaveHelp() {
+    _saveHelpTimer?.cancel();
+    if (_saveHelp.isShowing) _saveHelp.hide();
+  }
+
   String? _error;
   String? _syncError;
   int _tab = 0;
@@ -247,6 +256,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       });
 
   Future<void> _createAt(Fields draft) async {
+    _hideSaveHelp();
     var canCreate = false;
     await _run(() async {
       final saved = await _savedAt(_point(draft)!);
@@ -263,6 +273,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   void _select(Fields item, {bool center = true}) {
     final point = _point(item);
     if (point == null) return;
+    _hideSaveHelp();
+    if (item['id'] == null) {
+      _saveHelp.show();
+      _saveHelpTimer = Timer(const Duration(seconds: 3), _hideSaveHelp);
+    }
     setState(() {
       _stopFollowing();
       _draft = item;
@@ -397,6 +412,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     }
 
     _centerOnLocation();
+    _revealMap();
+  }
+
+  void _revealMap() {
     final context = _mapKey.currentContext;
     if (context != null && context.mounted) {
       unawaited(
@@ -445,6 +464,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   });
 
   Future<void> _manual() async {
+    _hideSaveHelp();
     final point = await showGlassDialog<LatLng>(
       context: context,
       builder: (_) => const _ManualCoordinatesDialog(),
@@ -568,6 +588,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   void _openAlarm(Fields row) {
+    _hideSaveHelp();
     setState(() {
       _tab = 1;
       _highlightedAlarm = row['id'];
@@ -649,6 +670,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   }
 
   void _simulate() {
+    _hideSaveHelp();
     final draft = _draft;
     final point = _point(draft);
     if (point == null || _inTrip) return;
@@ -816,6 +838,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
 
   @override
   void dispose() {
+    _saveHelpTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _events?.cancel();
     _stopMapLocations();
@@ -1150,7 +1173,15 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     });
   }
 
+  static const _homeLocationStyle = ButtonStyle(
+    minimumSize: WidgetStatePropertyAll(Size.square(48)),
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    ),
+  );
+
   Widget _locationButton() => OutlinedButton.icon(
+    style: _homeLocationStyle,
     onPressed: _busy || _locating ? null : _locate,
     icon: const Icon(Icons.my_location),
     label: Text(_locating ? 'Buscando ubicación…' : 'Mi ubicación'),
@@ -1169,37 +1200,40 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-              tooltip: 'Cerrar buscador',
-              icon: const Icon(Icons.close),
-              onPressed: () {
-                FocusScope.of(context).unfocus();
-                setState(() {
-                  _searchOpen = false;
-                  _results = null;
-                });
-              },
-            ),
-          ),
-          TextField(
-            controller: _query,
-            enabled: !_busy,
-            textInputAction: TextInputAction.search,
-            onChanged: (_) {
-              if (_results != null) setState(() => _results = null);
-            },
-            onSubmitted: (_) => _search(),
-            decoration: InputDecoration(
-              labelText: 'Buscar en Panamá',
-              prefixIcon: const Icon(Icons.travel_explore),
-              suffixIcon: IconButton(
-                tooltip: 'Buscar destino',
-                onPressed: _busy ? null : _search,
-                icon: const Icon(Icons.search),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _query,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) {
+                    if (_results != null) setState(() => _results = null);
+                  },
+                  onSubmitted: (_) => _search(),
+                  decoration: InputDecoration(
+                    labelText: 'Buscar en Panamá',
+                    suffixIcon: IconButton(
+                      tooltip: 'Buscar destino',
+                      onPressed: _busy ? null : _search,
+                      icon: const Icon(Icons.search),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              IconButton(
+                tooltip: 'Cerrar buscador',
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  FocusScope.of(context).unfocus();
+                  setState(() {
+                    _searchOpen = false;
+                    _results = null;
+                  });
+                },
+              ),
+            ],
           ),
           if (_results case final results?) ...[
             const SizedBox(height: 8),
@@ -1228,6 +1262,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   List<Widget> _home(AsyncValue<List<Fields>> alarms) {
     final rows = alarms.valueOrNull ?? [];
     final draft = _draft;
+    final favorites = rows.where((row) => _flag(row, 'favorite')).toList();
     return [
       if (_showTrip) _tripPanel(),
       _mapView(rows),
@@ -1244,16 +1279,23 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       if (_tileError)
         const Text('El mapa puede estar incompleto. Puedes usar coordenadas.'),
       if (!_showTrip) ...[
-        Wrap(
-          spacing: 8,
-          children: [
-            _locationButton(),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _manual,
-              icon: const Icon(Icons.pin_drop_outlined),
-              label: const Text('Manualmente'),
-            ),
-          ],
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: _locationButton()),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: _homeLocationStyle,
+
+                  onPressed: _busy ? null : _manual,
+                  icon: const Icon(Icons.pin_drop_outlined),
+                  label: const Text('Manualmente'),
+                ),
+              ),
+            ],
+          ),
         ),
         if (draft != null)
           _glass(
@@ -1273,13 +1315,36 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     ],
                   ),
                 ),
-                IconButton.filled(
-                  tooltip: 'Guardar alarma',
-                  style: _homeActionStyle,
-                  onPressed: _busy || draft['id'] != null
-                      ? null
-                      : () => _createAt(draft),
-                  icon: const Icon(Icons.save_outlined),
+                CompositedTransformTarget(
+                  link: _saveAnchor,
+                  child: OverlayPortal(
+                    controller: _saveHelp,
+                    overlayChildBuilder: (context) => Positioned(
+                      width: 200,
+                      child: CompositedTransformFollower(
+                        link: _saveAnchor,
+                        showWhenUnlinked: false,
+                        targetAnchor: Alignment.topRight,
+                        followerAnchor: Alignment.bottomRight,
+                        offset: const Offset(0, -4),
+                        child: const IgnorePointer(
+                          child: GlassCard(
+                            elevated: true,
+                            padding: EdgeInsets.all(10),
+                            child: Text('Guarda este punto como alarma'),
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: IconButton.filled(
+                      tooltip: 'Guardar alarma',
+                      style: _homeActionStyle,
+                      onPressed: _busy || draft['id'] != null
+                          ? null
+                          : () => _createAt(draft),
+                      icon: const Icon(Icons.save_outlined),
+                    ),
+                  ),
                 ),
                 IconButton.outlined(
                   tooltip: 'Simular viaje',
@@ -1290,6 +1355,44 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               ],
             ),
           ),
+        if (favorites.isNotEmpty) ...[
+          _section('Favoritas'),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final row in favorites)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: GlassCard(
+                      padding: EdgeInsets.zero,
+                      child: TextButton.icon(
+                        style: _homeActionStyle,
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                _select(row);
+                                _revealMap();
+                              },
+                        icon: const Icon(
+                          Icons.favorite,
+                          color: Color(0xFFFF173D),
+                        ),
+                        label: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            _name(row),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ],
     ];
   }
@@ -1688,6 +1791,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 onDestinationSelected: _busy
                     ? null
                     : (value) {
+                        if (value != 0) _hideSaveHelp();
                         setState(() => _tab = value);
                         if (value == 1) _refreshSchedule();
                         _revealTrip();
@@ -1824,8 +1928,12 @@ class _DestinationForm extends StatefulWidget {
 
 class _DestinationFormState extends State<_DestinationForm> {
   final _form = GlobalKey<FormState>();
-  late final _name = _controller('name');
-  late final _label = _controller('destinationLabel');
+  late final _name = _identityController('name');
+  late final _label = _identityController('destinationLabel');
+  bool get _requiresLabel =>
+      widget.initial?['id'] == null ||
+      (widget.initial?['destinationLabel']?.toString().trim().isNotEmpty ??
+          false);
   late final _latitude = _controller('latitude');
   late int _days = widget.initial?['days'] as int? ?? 127;
   late double _radius = (widget.initial?['radius'] as num?)?.toDouble() ?? 500;
@@ -1838,6 +1946,11 @@ class _DestinationFormState extends State<_DestinationForm> {
     'toneUri': widget.initial?['toneUri'],
     'toneTitle': widget.initial?['toneTitle'],
   };
+
+  TextEditingController _identityController(String key) =>
+      widget.initial?['id'] == null
+      ? TextEditingController()
+      : _controller(key);
 
   TextEditingController _controller(String key) =>
       TextEditingController(text: widget.initial?[key]?.toString());
@@ -1881,7 +1994,7 @@ class _DestinationFormState extends State<_DestinationForm> {
         'latitude': _parseCoordinate(_latitude.text)!,
         'longitude': _parseCoordinate(_longitude.text)!,
         'radius': _radius,
-        'destinationLabel': label.isEmpty ? name : label,
+        if (label.isNotEmpty) 'destinationLabel': label,
         'days': _days,
         'sound': _sound,
         'vibration': _vibration,
@@ -1929,13 +2042,17 @@ class _DestinationFormState extends State<_DestinationForm> {
                 labelText: 'Nombre de la alarma',
               ),
               validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Ingresa el nombre del destino'
+                  ? 'Introduce el nombre de la alarma'
                   : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _label,
               decoration: const InputDecoration(labelText: 'Destino'),
+              validator: (value) =>
+                  _requiresLabel && (value == null || value.trim().isEmpty)
+                  ? 'Introduce el destino'
+                  : null,
             ),
             const SizedBox(height: 12),
             _coordinate(_latitude, 'Latitud', 90),
