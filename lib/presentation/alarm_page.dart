@@ -241,8 +241,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     } catch (_) {
       throw PlatformException(
         code: 'alarm_list_unverified',
-        message:
-            'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
+        message: 'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
       );
     }
   }
@@ -845,9 +844,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     unawaited(_simulationAudio?.cancel());
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
-        Native.send(
-          'stopAlertPreview',
-        ).then<void>((_) {}, onError: (Object _) {}),
+        Native.send('stopAlertPreview')
+            .then<void>((_) {}, onError: (Object _) {}),
       );
     }
     _timer?.cancel();
@@ -1266,6 +1264,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     return [
       if (_showTrip) _tripPanel(),
       _mapView(rows),
+      const SizedBox(height: 12),
       if (_showTrip)
         Align(alignment: Alignment.centerLeft, child: _locationButton()),
       if (_locationStatus == 'gps_disabled')
@@ -1288,7 +1287,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               Expanded(
                 child: OutlinedButton.icon(
                   style: _homeLocationStyle,
-
                   onPressed: _busy ? null : _manual,
                   icon: const Icon(Icons.pin_drop_outlined),
                   label: const Text('Manualmente'),
@@ -2036,9 +2034,45 @@ class _DestinationFormState extends State<_DestinationForm> {
     }
   }
 
+  bool _confirmingDiscard = false;
+  bool get _isNew => widget.initial?['id'] == null;
+
+  Future<void> _cancel() async {
+    if (_saving || _confirmingDiscard) return;
+    if (!_isNew) {
+      Navigator.pop(context);
+      return;
+    }
+
+    _confirmingDiscard = true;
+    final discard = await showGlassDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: const Text('Descartar nueva alarma'),
+        content: const Text('Se perderán los datos que introdujiste.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Continuar editando'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Descartar'),
+          ),
+        ],
+      ),
+    );
+    _confirmingDiscard = false;
+    if (mounted && discard == true) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) => PopScope(
-    canPop: !_saving,
+    canPop: !_saving && !_isNew,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _isNew) _cancel();
+    },
     child: AbsorbPointer(absorbing: _saving, child: _buildForm(context)),
   );
 
@@ -2142,7 +2176,7 @@ class _DestinationFormState extends State<_DestinationForm> {
               ),
             ),
             TextButton(
-              onPressed: _saving ? null : () => Navigator.pop(context),
+              onPressed: _saving ? null : _cancel,
               child: const Text('Cancelar'),
             ),
           ],

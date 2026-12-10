@@ -125,6 +125,10 @@ void main() {
     final location = find.widgetWithText(OutlinedButton, 'Mi ubicación');
     final manual = find.widgetWithText(OutlinedButton, 'Manualmente');
     expect(tester.getSize(location), tester.getSize(manual));
+    expect(
+      tester.getRect(location).top - tester.getRect(map).bottom,
+      greaterThanOrEqualTo(12),
+    );
     expect(tester.getSize(location).width * 2 + 8, tester.getSize(map).width);
     final input = find.byType(TextField);
     expect(input, findsNothing);
