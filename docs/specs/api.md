@@ -43,3 +43,9 @@ Una instantánea incluye `phase` (`idle`, `active`, `triggered`, `completed`, `c
 | [#13](https://github.com/yonielvegas/GeoAlarm/issues/13) | La lectura histórica para la UI devuelve llegadas reales con nombre, coordenadas, radio y `triggeredAt` anulable. Flutter usa la hora local para presentar fecha y hora. La simulación deja de usar el contrato anterior de escritura histórica. |
 
 Los nombres y formas de las operaciones nuevas se confirmarán contra el puente del candidato integrado.
+
+## Pantalla nativa de llegada (0.3.3)
+
+- monitoringStatus incluye fullScreenAllowed para informar si Android permite solicitar la pantalla de llegada. openFullScreenSettings abre el acceso especial en Android 14 y posteriores.
+- TripService publica el aviso de llegada como alarma. Si Android permite el FullScreenIntent, la pantalla nativa puede mostrarse sobre el bloqueo. La acción Detener alarma del aviso permanece disponible cuando se deniega el acceso de pantalla completa y se permiten las notificaciones de llegada.
+- La pantalla y el aviso detienen una ocurrencia por ID. El servicio detiene audio y vibración, reconoce esa llegada y conserva el seguimiento de otras alarmas. La hora es local y la distancia aparece cuando existe una lectura vigente.
