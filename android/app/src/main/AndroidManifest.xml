@@ -50,6 +50,7 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
         <service android:name=".TripService" android:exported="false"
             android:stopWithTask="false" android:foregroundServiceType="location" />
+        <receiver android:name=".StopSimulationArrivalReceiver" android:exported="false" />
         <receiver android:name=".AlarmBootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

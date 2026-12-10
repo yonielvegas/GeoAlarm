@@ -729,8 +729,12 @@ void main() {
         return switch (call.method) {
           'list' => <Object?>[],
           'settings' || 'snapshot' => <String, Object?>{},
-          'startAlertPreview' => {'playing': true, 'alarmVolume': 4},
-          'stopAlertPreview' || 'save' => null,
+          'startSimulationArrival' || 'simulationArrivalStatus' => {
+            'id': -2,
+            'playing': true,
+            'alarmVolume': 4,
+          },
+          'stopSimulationArrival' || 'save' => null,
           _ => throw MissingPluginException(call.method),
         };
       });
@@ -748,7 +752,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 650));
       }
       expect(
-        calls.where((call) => call.method == 'startAlertPreview'),
+        calls.where((call) => call.method == 'startSimulationArrival'),
         hasLength(1),
       );
       expect(calls.where((call) => call.method == 'save'), isEmpty);
@@ -756,7 +760,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls.where((call) => call.method == 'save'), isEmpty);
       expect(
-        calls.where((call) => call.method == 'stopAlertPreview'),
+        calls.where((call) => call.method == 'stopSimulationArrival'),
         hasLength(1),
       );
     },

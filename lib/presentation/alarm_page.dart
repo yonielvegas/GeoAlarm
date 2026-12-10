@@ -40,6 +40,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
   bool _locating = false;
   String? _previewStatus;
   StreamSubscription<Fields>? _simulationAudio;
+  int? _simulationArrivalId;
   final _scroll = ScrollController();
   final _query = TextEditingController();
   StreamSubscription<Fields>? _events;
@@ -145,6 +146,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     if (snapshot['phase'] == 'active' || snapshot['phase'] == 'triggered') {
       _timer?.cancel();
       _simulationFinished = true;
+      _simulationArrivalId = null;
       unawaited(_simulationAudio?.cancel());
     }
     setState(() {
@@ -697,7 +699,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       setState(() {});
       if (triggered) {
         _timer?.cancel();
-        unawaited(_startSimulationPreview(draft));
+        unawaited(_startSimulationArrival(draft));
       }
     }
 
@@ -730,33 +732,53 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     return notes.join(' ');
   }
 
-  Future<void> _startSimulationPreview(Fields draft) async {
+  Future<void> _startSimulationArrival(Fields draft) async {
     final simulation = _simulation;
     await _simulationAudio?.cancel();
     if (!mounted || !_simulating || !identical(_simulation, simulation)) return;
     try {
-      final status = await Native.send('startAlertPreview', {
+      final response = await Native.send('startSimulationArrival', {
+        'name': draft['destinationLabel'] ?? draft['name'],
+        'distance': simulation?.lastDistance,
         if (draft['sound'] is bool) 'sound': draft['sound'],
         if (draft['vibration'] is bool) 'vibration': draft['vibration'],
         'toneUri': draft['toneUri'],
       });
-      if (mounted && _simulating && identical(_simulation, simulation)) {
-        setState(() => _previewStatus = _alertStatus(status));
-        _simulationAudio = Native.alertStates('preview', status).listen(
-          (update) {
-            if (mounted && _simulating && identical(_simulation, simulation)) {
-              setState(() => _previewStatus = _alertStatus(update));
-            }
-          },
-          onError: (Object error) {
-            if (mounted && _simulating && identical(_simulation, simulation)) {
-              setState(() => _previewStatus = _message(error));
-            }
-          },
-        );
+      if (response is! Map || response['id'] is! int) {
+        throw StateError('Android no confirmó la alarma simulada.');
       }
+      final id = response['id'] as int;
+      if (!mounted) return;
+      if (!_simulating || !identical(_simulation, simulation)) {
+        await Native.send('stopSimulationArrival', {'id': id});
+        return;
+      }
+      _simulationArrivalId = id;
+      final status = Map<String, Object?>.from(response);
+      setState(() => _previewStatus = _alertStatus(status));
+      _simulationAudio = Native.simulationStates(id, status).listen(
+        (update) {
+          if (!mounted || !_simulating || !identical(_simulation, simulation)) {
+            return;
+          }
+          if (update['stopped'] == true) {
+            setState(() {
+              simulation?.acknowledge();
+              _simulationArrivalId = null;
+              _simulationFinished = true;
+            });
+          } else {
+            setState(() => _previewStatus = _alertStatus(update));
+          }
+        },
+        onError: (Object error) {
+          if (mounted && _simulating && identical(_simulation, simulation)) {
+            setState(() => _previewStatus = _message(error));
+          }
+        },
+      );
     } catch (error) {
-      if (mounted && _simulating) {
+      if (mounted && _simulating && identical(_simulation, simulation)) {
         setState(() => _previewStatus = _message(error));
       }
     }
@@ -824,9 +846,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       _simulationFinished = true;
     });
     unawaited(_simulationAudio?.cancel());
-    if (arrived) {
+    final id = _simulationArrivalId;
+    _simulationArrivalId = null;
+    if (id != null) {
       await _run(() async {
-        await Native.send('stopAlertPreview');
+        await Native.send('stopSimulationArrival', {'id': id});
       });
     }
   }
@@ -843,13 +867,6 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     _events?.cancel();
     _stopMapLocations();
     unawaited(_simulationAudio?.cancel());
-    if (_simulating && _simulation?.state == AlarmState.triggered) {
-      unawaited(
-        Native.send(
-          'stopAlertPreview',
-        ).then<void>((_) {}, onError: (Object _) {}),
-      );
-    }
     _timer?.cancel();
     _locationExpiry?.cancel();
     _calendarRefresh?.cancel();
@@ -1657,6 +1674,13 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                             false => 'No',
                             _ => 'Sin datos',
                           }}',
+                        ),
+                      if (status['notifications'] == false ||
+                          status['arrivalChannelHigh'] == false)
+                        const Text(
+                          'Para mostrar la alarma sobre el bloqueo y detenerla '
+                          'desde el aviso, habilita las notificaciones de '
+                          'GeoAlarm y las alertas del canal Llegadas GeoAlarm.',
                         ),
                       if (status['fullScreenAllowed']
                           case final bool allowed) ...[

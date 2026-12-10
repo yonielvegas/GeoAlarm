@@ -1,7 +1,7 @@
 name: geoalarm
 description: Alarmas de llegada basadas en geocercas para el transporte público.
 publish_to: 'none'
-version: 0.3.3+8
+version: 0.3.4+9
 
 environment:
   sdk: '>=3.8.0 <4.0.0'

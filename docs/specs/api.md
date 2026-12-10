@@ -49,3 +49,9 @@ Los nombres y formas de las operaciones nuevas se confirmarán contra el puente 
 - monitoringStatus incluye fullScreenAllowed para informar si Android permite solicitar la pantalla de llegada. openFullScreenSettings abre el acceso especial en Android 14 y posteriores.
 - TripService publica el aviso de llegada como alarma. Si Android permite el FullScreenIntent, la pantalla nativa puede mostrarse sobre el bloqueo. La acción Detener alarma del aviso permanece disponible cuando se deniega el acceso de pantalla completa y se permiten las notificaciones de llegada.
 - La pantalla y el aviso detienen una ocurrencia por ID. El servicio detiene audio y vibración, reconoce esa llegada y conserva el seguimiento de otras alarmas. La hora es local y la distancia aparece cuando existe una lectura vigente.
+
+## Simulación nativa (0.3.4)
+
+startSimulationArrival devuelve un ID temporal con el estado de reproducción. simulationArrivalStatus recibe ese ID y devuelve null si terminó. stopSimulationArrival solo detiene ese ID. El mismo aviso prioritario y la misma Activity de llegada admiten la simulación identificada, sin SQLite. startAlertPreview y startTonePreview siguen siendo previsualizaciones sin aviso a pantalla completa.
+
+En Android 14 o posterior, revisa el acceso de pantalla completa y el canal Llegadas GeoAlarm de importancia alta. Android decide cuándo abrir la Activity. El aviso conserva la acción Detener alarma cuando se permite publicar notificaciones. Los ajustes de MagicOS pueden limitar la ejecución en segundo plano.

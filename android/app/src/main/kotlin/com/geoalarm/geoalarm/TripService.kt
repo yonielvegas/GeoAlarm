@@ -340,6 +340,7 @@ class TripService : Service(), LocationListener {
         label: String? = null,
         restored: Boolean = false,
     ) {
+        SimulationArrival.stopCurrent(this)
         tripId = id
         destination = target
         arrivalLabel = label?.takeIf { it.isNotBlank() } ?: target.name
@@ -484,6 +485,7 @@ class TripService : Service(), LocationListener {
         }, PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, if (arrival) ARRIVAL_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.geoalarm_status)
+            .setGroup(if (arrival) "geoalarm-urgent-arrival" else "geoalarm-monitoring")
             .setContentTitle(if (arrival) getString(R.string.arrival_nearby) else "Monitoreo GeoAlarm")
             .setContentText(when {
                 arrival -> arrivalLabel ?: getString(R.string.arrival_nearby)
@@ -496,7 +498,7 @@ class TripService : Service(), LocationListener {
             .setPriority(if (arrival) Notification.PRIORITY_HIGH else Notification.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-        if (fullScreen && arrivalScreen != null) builder.setFullScreenIntent(arrivalScreen, true)
+        if (fullScreen && activeArrival != null) ArrivalAlarmActivity.attachPresentation(this, builder, activeArrival)
         val id = activeArrival
         if (id != null) {
             val operation = ACKNOWLEDGE_ARRIVAL

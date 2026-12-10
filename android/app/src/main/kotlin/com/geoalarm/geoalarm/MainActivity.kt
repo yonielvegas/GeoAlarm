@@ -90,6 +90,10 @@ class MainActivity : FlutterActivity() {
             "gps" to gps,
             "notifications" to notifications,
             "fullScreenAllowed" to ArrivalAlarmActivity.fullScreenAllowed(this),
+            "arrivalChannelHigh" to getSystemService(android.app.NotificationManager::class.java)
+                .getNotificationChannel("geoalarm-arrival-v1")?.let {
+                    it.importance >= android.app.NotificationManager.IMPORTANCE_HIGH
+                },
             "background" to background,
             "eligibleAlarms" to runCatching { store.scheduledAlarms().size }.getOrNull(),
             "batteryExempt" to power.isIgnoringBatteryOptimizations(packageName),
@@ -199,6 +203,25 @@ class MainActivity : FlutterActivity() {
                 }
                 "stopTonePreview" -> {
                     AlertPlayback.stop("tone")
+                    result.success(null)
+                }
+                "startSimulationArrival" -> {
+                    val prefs = store.settings()
+                    result.success(SimulationArrival.start(
+                        this,
+                        requireNotNull(call.argument<String>("name")).trim().takeIf { it.isNotEmpty() }
+                            ?: "Destino simulado",
+                        call.argument<Number>("distance")?.toDouble()?.takeIf { it.isFinite() && it >= 0 },
+                        call.argument<Boolean>("sound") ?: (prefs["sound"] != false),
+                        call.argument<Boolean>("vibration") ?: (prefs["vibration"] != false),
+                        call.argument<String>("toneUri"),
+                    ))
+                }
+                "simulationArrivalStatus" -> result.success(SimulationArrival.status(
+                    requireNotNull(call.argument<Number>("id")).toLong(),
+                ))
+                "stopSimulationArrival" -> {
+                    SimulationArrival.stop(this, requireNotNull(call.argument<Number>("id")).toLong())
                     result.success(null)
                 }
                 "startAlertPreview" -> {
