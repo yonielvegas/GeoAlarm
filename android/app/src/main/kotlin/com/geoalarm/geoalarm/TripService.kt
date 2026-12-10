@@ -66,6 +66,7 @@ class TripService : Service(), LocationListener {
     private lateinit var store: TripStore
     private var tripId: Long? = null
     private var destination: Destination? = null
+    private var arrivalLabel: String? = null
     private var phase = "idle"
     private var fix: Location? = null
     private val subscription = GpsSubscription()
@@ -199,7 +200,7 @@ class TripService : Service(), LocationListener {
             open["longitude"] as Double, open["radius"] as Double
         )
         // The history row is authoritative. Recovery exposes acknowledgment without replaying audio.
-        enterArrival(id, target, sound = false, vibrate = false)
+        enterArrival(id, target, sound = false, vibrate = false, restored = true)
     }
 
     private fun refreshWatcher() {
@@ -323,7 +324,8 @@ class TripService : Service(), LocationListener {
             queued.remove(alarm.id)
             if (id == null) continue
             claimed.add(alarm.id)
-            enterArrival(id, alarm.destination, alarm.sound, alarm.vibration, alarm.id, toneUri = alarm.toneUri)
+            enterArrival(id, alarm.destination, alarm.sound, alarm.vibration, alarm.id,
+                toneUri = alarm.toneUri, label = alarm.destinationLabel)
             return
         }
     }
@@ -335,9 +337,12 @@ class TripService : Service(), LocationListener {
         alarmId: Long? = null,
         gps: String = "waiting",
         toneUri: String? = null,
+        label: String? = null,
+        restored: Boolean = false,
     ) {
         tripId = id
         destination = target
+        arrivalLabel = label?.takeIf { it.isNotBlank() } ?: target.name
         phase = "triggered"
         TripSession.service = this
         emit(gps, alarmId = alarmId)
@@ -346,7 +351,8 @@ class TripService : Service(), LocationListener {
         runCatching {
             promote()
             if (store.settings()["arrivalNotification"] != false) {
-                notifications.notify(ARRIVAL_NOTICE, notification(true))
+                val fullScreen = !restored && ArrivalAlarmActivity.fullScreenAllowed(this)
+                notifications.notify(ARRIVAL_NOTICE, notification(true, fullScreen))
             }
         }.onFailure {
             MonitoringLog.record(this, "arrival_notification_error")
@@ -358,13 +364,6 @@ class TripService : Service(), LocationListener {
                 val audio = AlertPlayback.status(token)
                 MonitoringLog.record(this, "alert state=${audio?.get("audioState")} fallback=${audio?.get("fallback")} vibration=$vibrate volume=${audio?.get("alarmVolume")}")
                 TripSession.publish(TripSession.snapshot + ("alertAudio" to audio))
-                if (audio?.get("audioState") in setOf("focusDelayed", "focusDenied", "playing", "failed")) {
-                    runCatching {
-                        if (store.settings()["arrivalNotification"] != false) {
-                            notifications.notify(ARRIVAL_NOTICE, notification(true))
-                        }
-                    }.onFailure { android.util.Log.w(TAG, "No se pudo actualizar el estado del audio", it) }
-                }
             }
         }
     }
@@ -383,6 +382,15 @@ class TripService : Service(), LocationListener {
 
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
+    internal fun arrivalPresentation(id: Long): ArrivalPresentation? {
+        if (phase != "triggered" || tripId != id) return null
+        val target = destination ?: return null
+        val current = fix?.takeIf {
+            hasPreciseLocation(this) && locations.isProviderEnabled(LocationManager.GPS_PROVIDER) && fresh(it)
+        }
+        return ArrivalPresentation(arrivalLabel ?: target.name, current?.let { distanceMeters(it, target) })
+    }
+
     internal fun acknowledge(id: Long?): Boolean = tripId == id && phase == "triggered" && closeTrip("completed")
 
     private fun closeTrip(next: String, gps: String = "waiting"): Boolean {
@@ -397,6 +405,7 @@ class TripService : Service(), LocationListener {
         emit(if (persisted) gps else "storage_error")
         tripId = null
         destination = null
+        arrivalLabel = null
         phase = "idle"
         runCatching {
             dispatchQueued()
@@ -467,31 +476,29 @@ class TripService : Service(), LocationListener {
             .onFailure { MonitoringLog.record(this, "foreground_notice_error") }
     }
 
-    private fun notification(arrival: Boolean): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).apply {
+    private fun notification(arrival: Boolean, fullScreen: Boolean = false): Notification {
+        val activeArrival = tripId?.takeIf { phase == "triggered" }
+        val arrivalScreen = activeArrival?.let { ArrivalAlarmActivity.pendingIntent(this, it) }
+        val open = arrivalScreen ?: PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }, PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, if (arrival) ARRIVAL_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.geoalarm_status)
-            .setContentTitle(if (arrival) "Destino cercano" else "Monitoreo GeoAlarm")
+            .setContentTitle(if (arrival) getString(R.string.arrival_nearby) else "Monitoreo GeoAlarm")
             .setContentText(when {
-                arrival -> when (tripId?.let { AlertPlayback.status("arrival:$it") }?.get("audioState")) {
-                    "focusDelayed" -> "Esperando que Android permita reproducir el tono."
-                    "focusDenied" -> "Android no concedió el foco de audio. Puedes detener la alarma aquí."
-                    "failed" -> "No se pudo reproducir el tono. Puedes detener la alarma aquí."
-                    else -> "Detén la alarma al llegar."
-                }
+                arrival -> arrivalLabel ?: getString(R.string.arrival_nearby)
                 phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
                 else -> foregroundMessage()
             })
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setCategory(if (arrival) Notification.CATEGORY_ALARM else Notification.CATEGORY_SERVICE)
+            .setPriority(if (arrival) Notification.PRIORITY_HIGH else Notification.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
-        val id = tripId
-        val canAcknowledge = phase == "triggered"
-        if (id != null && canAcknowledge) {
+        if (fullScreen && arrivalScreen != null) builder.setFullScreenIntent(arrivalScreen, true)
+        val id = activeArrival
+        if (id != null) {
             val operation = ACKNOWLEDGE_ARRIVAL
             val stop = PendingIntent.getService(this, 0, Intent(this, TripService::class.java).apply {
                 action = operation
@@ -499,7 +506,7 @@ class TripService : Service(), LocationListener {
                 putExtra("id", id)
             }, PendingIntent.FLAG_IMMUTABLE)
             builder.addAction(Notification.Action.Builder(
-                null, "Detener alarma", stop
+                null, getString(R.string.arrival_stop), stop
             ).build())
         }
         return builder.build()

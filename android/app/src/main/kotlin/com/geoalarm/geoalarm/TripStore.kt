@@ -118,6 +118,7 @@ internal class TripStore(
         ),
         flag("sound"), flag("vibration"),
         getString(getColumnIndexOrThrow("toneUri")),
+        getString(getColumnIndexOrThrow("destinationLabel")),
     )
 
     private fun Cursor.row(table: String, date: LocalDate): Map<String, Any?> {
