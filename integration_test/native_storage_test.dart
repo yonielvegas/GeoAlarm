@@ -241,4 +241,35 @@ void main() {
     }
     expect(await rows('history'), before);
   }, skip: !Platform.isAndroid);
+
+  testWidgets('La simulación se detiene por ID sin escribir en SQLite', (
+    _,
+  ) async {
+    final history = await rows('history');
+    final alarms = await rows('alarms');
+    final first = await channel.invokeMapMethod<String, Object?>(
+      'startSimulationArrival',
+      {'name': 'Simulación de prueba', 'sound': false, 'vibration': false},
+    );
+    final id = first!['id'] as int;
+    try {
+      await channel.invokeMethod<void>('stopSimulationArrival', {'id': id - 1});
+      final active = await channel.invokeMethod<Object?>(
+        'simulationArrivalStatus',
+        {'id': id},
+      );
+      expect(active, isA<Map<Object?, Object?>>());
+      await channel.invokeMethod<void>('stopSimulationArrival', {'id': id});
+      expect(
+        await channel.invokeMethod<Object?>('simulationArrivalStatus', {
+          'id': id,
+        }),
+        isNull,
+      );
+      expect(await rows('history'), history);
+      expect(await rows('alarms'), alarms);
+    } finally {
+      await channel.invokeMethod<void>('stopSimulationArrival', {'id': id});
+    }
+  }, skip: !Platform.isAndroid);
 }

@@ -38,6 +38,16 @@ class Native {
     yield const {'audioState': 'stopped'};
   }
 
+  static Stream<Fields> simulationStates(int id, Fields initial) async* {
+    Object? value = initial;
+    while (value is Map) {
+      yield Map<String, Object?>.from(value);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      value = await send('simulationArrivalStatus', {'id': id});
+    }
+    yield const {'stopped': true};
+  }
+
   static Stream<Fields> get trips => _events.receiveBroadcastStream().map(
     (event) => Map<String, Object?>.from(event as Map),
   );

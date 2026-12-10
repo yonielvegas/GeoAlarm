@@ -2,6 +2,8 @@ package com.geoalarm.geoalarm
 
 import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -18,23 +20,27 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextClock
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal data class ArrivalPresentation(val destination: String, val distanceMeters: Double?)
+internal data class ArrivalPresentation(val destination: String, val distanceMeters: Double?, val simulated: Boolean = false)
 
 class ArrivalAlarmActivity : Activity() {
     private val clock = Handler(Looper.getMainLooper())
     private var occurrenceId: Long = -1
     private lateinit var destination: TextView
     private lateinit var distance: TextView
+    private lateinit var indicator: TextView
     private val refresh = object : Runnable {
         override fun run() {
             if (renderArrival()) clock.postDelayed(this, 1000)
@@ -44,7 +50,7 @@ class ArrivalAlarmActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         occurrenceId = intent.getLongExtra(EXTRA_ID, -1)
-        if (TripSession.service?.arrivalPresentation(occurrenceId) == null) {
+        if (presentation(occurrenceId) == null) {
             finish()
             return
         }
@@ -66,7 +72,7 @@ class ArrivalAlarmActivity : Activity() {
         super.onNewIntent(intent)
         if (!::destination.isInitialized) return
         val requested = intent.getLongExtra(EXTRA_ID, -1)
-        if (TripSession.service?.arrivalPresentation(requested) == null) return
+        if (presentation(requested) == null) return
         setIntent(intent)
         occurrenceId = requested
         renderArrival()
@@ -82,12 +88,26 @@ class ArrivalAlarmActivity : Activity() {
         super.onPause()
     }
 
+    private fun presentation(id: Long): ArrivalPresentation? =
+        if (id < -1) SimulationArrival.presentation(id) else TripSession.service?.arrivalPresentation(id)
+
+    private fun stopAlarm(view: View) {
+        if (occurrenceId < -1) SimulationArrival.stop(this, occurrenceId)
+        else TripSession.service?.acknowledge(occurrenceId)
+        view.performHapticFeedback(
+            if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
+            else HapticFeedbackConstants.VIRTUAL_KEY,
+        )
+        finish()
+    }
+
     private fun renderArrival(): Boolean {
-        val arrival = TripSession.service?.arrivalPresentation(occurrenceId)
+        val arrival = presentation(occurrenceId)
         if (arrival == null) {
             finish()
             return false
         }
+        indicator.text = if (arrival.simulated) "Simulación activa" else getString(R.string.arrival_active)
         if (destination.text.toString() != arrival.destination) destination.text = arrival.destination
         val metres = arrival.distanceMeters
         val description = metres?.let { getString(R.string.arrival_distance, it.roundToInt()) }
@@ -129,11 +149,12 @@ class ArrivalAlarmActivity : Activity() {
             format24Hour = "HH:mm"
             gravity = Gravity.CENTER
         }, 12)
-        add(label(16f, bold = true).apply {
+        indicator = label(16f, bold = true).apply {
             setText(R.string.arrival_active)
             setPadding(dp(14), dp(7), dp(14), dp(7))
             background = pill(Color.rgb(43, 76, 116))
-        }, 18)
+        }
+        add(indicator, 18)
         add(label(15f).apply {
             setText(R.string.arrival_nearby)
             setTextColor(Color.rgb(181, 207, 236))
@@ -142,23 +163,49 @@ class ArrivalAlarmActivity : Activity() {
         add(destination, 6)
         distance = label(18f)
         add(distance, 6)
-        add(Button(this).apply {
-            setText(R.string.arrival_stop)
-            isAllCaps = false
-            textSize = 18f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.rgb(8, 30, 54))
+        add(label(17f, bold = true).apply { text = "Desliza para detener" }, 26)
+        add(SeekBar(this).apply {
+            max = 100
+            splitTrack = false
             minHeight = dp(56)
-            background = RippleDrawable(
-                ColorStateList.valueOf(Color.rgb(117, 177, 232)),
-                pill(Color.rgb(153, 207, 252)),
-                null,
-            )
-            setOnClickListener {
-                TripSession.service?.acknowledge(occurrenceId)
-                finish()
+            contentDescription = "Desliza para detener"
+            progressTintList = ColorStateList.valueOf(Color.rgb(153, 207, 252))
+            thumbTintList = progressTintList
+            background = pill(Color.rgb(43, 76, 116))
+            setPadding(dp(24), 0, dp(24), 0)
+            var fromStart = false
+            var released = false
+            setOnTouchListener { slider, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val offset = if (slider.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                            slider.width - event.x
+                        } else event.x
+                        fromStart = offset <= slider.width * .25f
+                        released = false
+                    }
+                    MotionEvent.ACTION_UP -> released = true
+                    MotionEvent.ACTION_CANCEL -> released = false
+                }
+                false
             }
-        }, 30, LinearLayout.LayoutParams.MATCH_PARENT)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) = Unit
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    if (fromStart && released && bar.progress >= 95) stopAlarm(bar) else bar.setProgress(0, true)
+                }
+            })
+        }, 6, LinearLayout.LayoutParams.MATCH_PARENT)
+        add(Button(this).apply {
+            text = "Detener sin deslizar"
+            isAllCaps = false
+            setTextColor(Color.rgb(181, 207, 236))
+            minHeight = dp(48)
+            background = RippleDrawable(ColorStateList.valueOf(0x3375b1e8),
+                pill(Color.TRANSPARENT), pill(Color.WHITE))
+            setOnClickListener { stopAlarm(this) }
+        }, 6)
         return scroll
     }
 
@@ -186,6 +233,21 @@ class ArrivalAlarmActivity : Activity() {
                 context.checkSelfPermission(Manifest.permission.USE_FULL_SCREEN_INTENT) ==
                     PackageManager.PERMISSION_GRANTED
             else -> true
+        }
+
+        internal fun ensureChannel(manager: NotificationManager) {
+            manager.createNotificationChannel(
+                NotificationChannel("geoalarm-arrival-v1", "Llegadas GeoAlarm", NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                },
+            )
+        }
+
+        internal fun attachPresentation(context: Context, builder: Notification.Builder, id: Long) {
+            val screen = pendingIntent(context, id)
+            builder.setContentIntent(screen)
+            if (fullScreenAllowed(context)) builder.setFullScreenIntent(screen, true)
         }
 
         internal fun pendingIntent(context: Context, occurrenceId: Long): PendingIntent =
