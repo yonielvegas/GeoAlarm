@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="10" failures="0" errors="0" skipped="0" time="4.476" timestamp="2026-12-07T18:47:41" hostname="localhost">
+  <testsuite name="com.geoalarm.geoalarm.NativeStorageIntegration" tests="3" failures="0" errors="0" skipped="0" time="0.911" timestamp="2026-12-07T18:47:41" hostname="localhost">
+    <properties>
+      <property name="device" value="GeoAlarm_API36(AVD) - 16" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="SQLite registra el cierre simulado en el historial" classname="com.geoalarm.geoalarm.NativeStorageIntegration" time="0.868" />
+    <testcase name="SQLite guarda, actualiza y elimina en alarms" classname="com.geoalarm.geoalarm.NativeStorageIntegration" time="0.038" />
+    <testcase name="SQLite guarda, actualiza y elimina en favorites" classname="com.geoalarm.geoalarm.NativeStorageIntegration" time="0.005" />
+  </testsuite>
+  <testsuite name="com.geoalarm.geoalarm.NotificationTransitionTest" tests="2" failures="0" errors="0" skipped="0" time="0.016" timestamp="2026-12-07T18:47:41" hostname="localhost">
+    <properties>
+      <property name="device" value="GeoAlarm_API36(AVD) - 16" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="actionsApplyOnlyToTheirTripAndPhase" classname="com.geoalarm.geoalarm.NotificationTransitionTest" time="0.01" />
+    <testcase name="cancelDoesNotSilenceAnArrival" classname="com.geoalarm.geoalarm.NotificationTransitionTest" time="0.006" />
+  </testsuite>
+  <testsuite name="com.geoalarm.geoalarm.PanamaSearchTest" tests="2" failures="0" errors="0" skipped="0" time="0.014" timestamp="2026-12-07T18:47:41" hostname="localhost">
+    <properties>
+      <property name="device" value="GeoAlarm_API36(AVD) - 16" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="searchOutsidePanamaKeepsProviderOrderAmongLocalResults" classname="com.geoalarm.geoalarm.PanamaSearchTest" time="0.007" />
+    <testcase name="panamaSearchDropsSameNameInSpainAndRanksNearbyResults" classname="com.geoalarm.geoalarm.PanamaSearchTest" time="0.007" />
+  </testsuite>
+  <testsuite name="com.geoalarm.geoalarm.TripStoreScheduleTest" tests="3" failures="0" errors="0" skipped="0" time="0.813" timestamp="2026-12-07T18:47:41" hostname="localhost">
+    <properties>
+      <property name="device" value="GeoAlarm_API36(AVD) - 16" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="partialUpdatesAndPauseModesPersistAcrossReopen" classname="com.geoalarm.geoalarm.TripStoreScheduleTest" time="0.267" />
+    <testcase name="claimRechecksSettingsAndSurvivesReopenWithoutBlockingNextDay" classname="com.geoalarm.geoalarm.TripStoreScheduleTest" time="0.254" />
+    <testcase name="migrationPreservesExistingAlarmsFavoritesAndPreferences" classname="com.geoalarm.geoalarm.TripStoreScheduleTest" time="0.292" />
+  </testsuite>
+</testsuites>

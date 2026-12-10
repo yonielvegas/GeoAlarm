@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="5" failures="0" errors="0" skipped="0" time="3.227" timestamp="2026-12-07T17:12:30" hostname="localhost">
+  <testsuite name="com.geoalarm.geoalarm.NativeStorageIntegration" tests="3" failures="0" errors="0" skipped="0" time="0.682" timestamp="2026-12-07T17:12:30" hostname="localhost">
+    <properties>
+      <property name="device" value="GeoAlarm_API36(AVD) - 16" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="SQLite registra el cierre simulado en el historial" classname="com.geoalarm.geoalarm.NativeStorageIntegration" time="0.637" />
+    <testcase name="SQLite guarda, actualiza y elimina en alarms" classname="com.geoalarm.geoalarm.NativeStorageIntegration" time="0.037" />
+    <testcase name="SQLite guarda, actualiza y elimina en favorites" classname="com.geoalarm.geoalarm.NativeStorageIntegration" time="0.008" />
+  </testsuite>
+  <testsuite name="com.geoalarm.geoalarm.NotificationTransitionTest" tests="2" failures="0" errors="0" skipped="0" time="0.017" timestamp="2026-12-07T17:12:30" hostname="localhost">
+    <properties>
+      <property name="device" value="GeoAlarm_API36(AVD) - 16" />
+      <property name="flavor" value="" />
+      <property name="project" value=":app" />
+    </properties>
+    <testcase name="actionsApplyOnlyToTheirTripAndPhase" classname="com.geoalarm.geoalarm.NotificationTransitionTest" time="0.009" />
+    <testcase name="cancelDoesNotSilenceAnArrival" classname="com.geoalarm.geoalarm.NotificationTransitionTest" time="0.008" />
+  </testsuite>
+</testsuites>
