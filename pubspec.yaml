@@ -1,0 +1,25 @@
+name: geoalarm
+description: Alarmas de llegada basadas en geocercas para el transporte público.
+publish_to: 'none'
+version: 0.3.2+7
+
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_map: ^8.2.2
+  flutter_riverpod: ^2.6.1
+  latlong2: ^0.9.1
+  url_launcher: ^6.3.2
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
