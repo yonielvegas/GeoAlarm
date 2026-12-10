@@ -758,8 +758,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
       setState(() => _previewStatus = _alertStatus(status));
       _simulationAudio = Native.simulationStates(id, status).listen(
         (update) {
-          if (!mounted || !_simulating || !identical(_simulation, simulation))
+          if (!mounted || !_simulating || !identical(_simulation, simulation)) {
             return;
+          }
           if (update['stopped'] == true) {
             setState(() {
               simulation?.acknowledge();
