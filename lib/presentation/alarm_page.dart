@@ -241,7 +241,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     } catch (_) {
       throw PlatformException(
         code: 'alarm_list_unverified',
-        message: 'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
+        message:
+            'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
       );
     }
   }
@@ -844,8 +845,9 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     unawaited(_simulationAudio?.cancel());
     if (_simulating && _simulation?.state == AlarmState.triggered) {
       unawaited(
-        Native.send('stopAlertPreview')
-            .then<void>((_) {}, onError: (Object _) {}),
+        Native.send(
+          'stopAlertPreview',
+        ).then<void>((_) {}, onError: (Object _) {}),
       );
     }
     _timer?.cancel();
