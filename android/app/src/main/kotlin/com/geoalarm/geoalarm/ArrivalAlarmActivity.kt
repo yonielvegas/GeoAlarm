@@ -251,7 +251,10 @@ class ArrivalAlarmActivity : Activity() {
 
         internal fun attachPresentation(context: Context, builder: Notification.Builder, id: Long) {
             val screen = pendingIntent(context, id)
-            builder.setContentIntent(screen)
+            // Keep urgent arrivals separate from foreground monitoring in Android's notification groups.
+            builder.setGroup("geoalarm-urgent-arrival")
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_ALL)
+                .setContentIntent(screen)
             if (fullScreenAllowed(context)) builder.setFullScreenIntent(screen, true)
         }
 

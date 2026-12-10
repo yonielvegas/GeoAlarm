@@ -485,6 +485,7 @@ class TripService : Service(), LocationListener {
         }, PendingIntent.FLAG_IMMUTABLE)
         val builder = Notification.Builder(this, if (arrival) ARRIVAL_CHANNEL else CHANNEL)
             .setSmallIcon(R.drawable.geoalarm_status)
+            .setGroup(if (arrival) "geoalarm-urgent-arrival" else "geoalarm-monitoring")
             .setContentTitle(if (arrival) getString(R.string.arrival_nearby) else "Monitoreo GeoAlarm")
             .setContentText(when {
                 arrival -> arrivalLabel ?: getString(R.string.arrival_nearby)
