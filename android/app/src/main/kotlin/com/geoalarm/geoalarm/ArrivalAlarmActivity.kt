@@ -173,7 +173,7 @@ class ArrivalAlarmActivity : Activity() {
             thumbTintList = progressTintList
             background = pill(Color.rgb(43, 76, 116))
             setPadding(dp(24), 0, dp(24), 0)
-            var fromStart = false
+            var gestureId: Long? = null
             var released = false
             setOnTouchListener { slider, event ->
                 when (event.actionMasked) {
@@ -181,7 +181,7 @@ class ArrivalAlarmActivity : Activity() {
                         val offset = if (slider.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
                             slider.width - event.x
                         } else event.x
-                        fromStart = offset <= slider.width * .25f
+                        gestureId = occurrenceId.takeIf { offset <= slider.width * .25f }
                         released = false
                     }
                     MotionEvent.ACTION_UP -> released = true
@@ -193,7 +193,12 @@ class ArrivalAlarmActivity : Activity() {
                 override fun onStartTrackingTouch(bar: SeekBar) = Unit
                 override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) = Unit
                 override fun onStopTrackingTouch(bar: SeekBar) {
-                    if (fromStart && released && bar.progress >= 95) stopAlarm(bar) else bar.setProgress(0, true)
+                    if (gestureId == occurrenceId && released && bar.progress >= 95) {
+                        stopAlarm(bar)
+                    } else {
+                        bar.setProgress(0, true)
+                    }
+                    gestureId = null
                 }
             })
         }, 6, LinearLayout.LayoutParams.MATCH_PARENT)
