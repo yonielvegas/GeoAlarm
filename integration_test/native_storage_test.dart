@@ -61,6 +61,7 @@ void main() {
         final fields = {
           ...destination,
           'name': 'Destino $i',
+          'destinationLabel': 'Parada $i',
           'radius': 300.0 + 100 * i,
           'days': 1 << i,
           'sound': i.isEven,
@@ -71,21 +72,30 @@ void main() {
           ...fields,
         });
         ids.add(saved!['id'] as int);
-        expect(saved, containsPair('enabled', false));
+        expect(saved, containsPair('enabled', true));
         for (final entry in fields.entries) {
           expect(saved, containsPair(entry.key, entry.value));
         }
       }
       expect(ids.toSet(), hasLength(5));
+      await channel.invokeMethod<Object?>('setAlarmState', {
+        'id': ids.first,
+        'mode': 'always',
+      });
       final edited = await channel.invokeMapMethod<String, Object?>('save', {
         'kind': 'alarms',
         ...destination,
         'id': ids.first,
         'name': 'Destino editado',
+        'latitude': 1.0,
+        'longitude': 2.0,
         'radius': 900.0,
         'days': 65,
       });
       expect(edited, containsPair('id', ids.first));
+      expect(edited, containsPair('enabled', false));
+      expect(edited, containsPair('latitude', destination['latitude']));
+      expect(edited, containsPair('longitude', destination['longitude']));
       expect(edited, containsPair('name', 'Destino editado'));
       expect(edited, containsPair('radius', 900.0));
       expect(edited, containsPair('days', 65));
@@ -113,6 +123,36 @@ void main() {
         });
       }
     }
+  }, skip: !Platform.isAndroid);
+
+  testWidgets('El puente rechaza altas con campos obligatorios vacíos', (
+    _,
+  ) async {
+    final before = await rows('alarms');
+    for (final fields in <Map<String, Object?>>[
+      {'name': '', 'destinationLabel': 'Parada'},
+      {'name': '  ', 'destinationLabel': '  '},
+      {'destinationLabel': ''},
+      {'destinationLabel': '  '},
+      {'destinationLabel': null},
+      {},
+    ]) {
+      await expectLater(
+        channel.invokeMapMethod<String, Object?>('save', {
+          'kind': 'alarms',
+          ...destination,
+          ...fields,
+        }),
+        throwsA(
+          isA<PlatformException>().having(
+            (error) => error.code,
+            'code',
+            'invalid_operation',
+          ),
+        ),
+      );
+    }
+    expect(await rows('alarms'), before);
   }, skip: !Platform.isAndroid);
 
   testWidgets('SQLite registra el cierre simulado en el historial', (_) async {

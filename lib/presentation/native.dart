@@ -6,6 +6,11 @@ typedef Fields = Map<String, Object?>;
 class Native {
   static const _methods = MethodChannel('geoalarm/native');
   static const _events = EventChannel('geoalarm/trip');
+  static const _mapLocations = EventChannel('geoalarm/map_location');
+
+  static Stream<Fields> get mapLocations => _mapLocations
+      .receiveBroadcastStream()
+      .map((event) => Map<String, Object?>.from(event as Map));
 
   static Future<Object?> send(String method, [Fields? args]) async {
     return _methods.invokeMethod<Object?>(method, args);

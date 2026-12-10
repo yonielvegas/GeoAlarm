@@ -62,12 +62,37 @@ class TripService : Service(), LocationListener {
     private val clock = Handler(Looper.getMainLooper())
     private lateinit var locations: LocationManager
     private lateinit var notifications: NotificationManager
+    private lateinit var power: PowerManager
     private lateinit var store: TripStore
     private var tripId: Long? = null
     private var destination: Destination? = null
     private var phase = "idle"
     private var fix: Location? = null
-    private var listening = false
+    private val subscription = GpsSubscription()
+    private val listening get() = subscription.active
+    private var foreground = false
+    private var foregroundText: String? = null
+    private var lastReading: GpsReading? = null
+    private var lastSampleMs: Long? = null
+    private var lastCallbackMs: Long? = null
+    private var lastGpsState: String? = null
+
+    internal fun diagnostics(): Map<String, Any?> {
+        val reading = lastReading
+        return mapOf(
+            "serviceRunning" to foreground,
+            "gpsSubscribed" to listening,
+            "gpsSubscriptions" to subscription.count,
+            "gpsHasFix" to (reading != null),
+            "gpsRecent" to (listening && fix != null && reading?.isRecent() == true),
+            "lastFixAgeMs" to reading?.ageMs(),
+            "lastFixAccuracyM" to reading?.accuracyM,
+            "gpsState" to lastGpsState,
+            "wakeLockHeld" to (monitoringWakeLock?.isHeld == true),
+        )
+    }
+    private var awaitingBootFix = false
+    private var claimsLoaded = false
     private var monitoringWakeLock: PowerManager.WakeLock? = null
     private val exitTracker = GeofenceExitTracker()
     private val queued = linkedMapOf<Long, ScheduledAlarm>()
@@ -77,6 +102,7 @@ class TripService : Service(), LocationListener {
         override fun run() {
             if (!listening) return
             if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+                MonitoringLog.record(this@TripService, "permission precise=false")
                 if (phase == "triggered") {
                     releaseGps()
                     emit("permission")
@@ -92,6 +118,10 @@ class TripService : Service(), LocationListener {
                 fix != null -> "stale"
                 else -> "waiting"
             }
+            if (pendingClose != null) runCatching {
+                reconcileClose()
+                dispatchQueued()
+            }.onFailure { MonitoringLog.record(this@TripService, "close_retry_error") }
             emit(gps, current)
             clock.postDelayed(this, 2000)
         }
@@ -101,8 +131,8 @@ class TripService : Service(), LocationListener {
         super.onCreate()
         locations = getSystemService(LocationManager::class.java)
         notifications = getSystemService(NotificationManager::class.java)
+        power = getSystemService(PowerManager::class.java)
         store = TripStore(this)
-        claimed = store.claimedAlarms().toMutableSet()
         notifications.createNotificationChannels(listOf(
             NotificationChannel(CHANNEL, "Monitoreo GeoAlarm", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(ARRIVAL_CHANNEL, "Llegadas GeoAlarm", NotificationManager.IMPORTANCE_HIGH)
@@ -117,7 +147,23 @@ class TripService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+        val source = when (action) {
+            RESTORE_ALARMS -> "boot"
+            WATCH_ALARMS -> "watch"
+            null -> "sticky"
+            else -> "notification"
+        }
+        MonitoringLog.record(this, "start source=$source precise=${hasPreciseLocation(this)} background=${hasBackgroundLocation(this)}")
         try {
+            if (action == RESTORE_ALARMS) {
+                awaitingBootFix = true
+                promote()
+                BootRecovery.record(this, "foreground_started")
+            }
+            if (!claimsLoaded) {
+                claimed = store.claimedAlarms().toMutableSet()
+                claimsLoaded = true
+            }
             reconcileClose()
             if (phase == "idle" && !listening) restoreOpenArrival()
             when {
@@ -126,11 +172,18 @@ class TripService : Service(), LocationListener {
                     notificationTransition(action, phase, tripId, requested)?.let { closeTrip(it) }
                     if (phase == "idle" && !listening) refreshWatcher()
                 }
-                action == WATCH_ALARMS || intent == null -> refreshWatcher()
+                action == WATCH_ALARMS || action == RESTORE_ALARMS || intent == null -> refreshWatcher()
                 phase == "idle" && !listening -> stopMonitoring()
             }
         } catch (error: RuntimeException) {
-            android.util.Log.e(TAG, "No se pudo iniciar el monitoreo", error)
+            if (awaitingBootFix) {
+                awaitingBootFix = false
+                val reason = if (error is android.database.sqlite.SQLiteException) "storage_error"
+                    else BootRecovery.failure(error, locations.isProviderEnabled(LocationManager.GPS_PROVIDER))
+                BootRecovery.block(this, reason)
+            }
+            MonitoringLog.record(this, "start_failed reason=${BootRecovery.failure(error)}")
+            android.util.Log.e(TAG, "No se pudo iniciar el monitoreo: ${error.javaClass.simpleName}")
             if (phase == "idle") stopMonitoring("unavailable")
         }
         return if (listening || phase == "triggered") START_STICKY else START_NOT_STICKY
@@ -151,6 +204,11 @@ class TripService : Service(), LocationListener {
 
     private fun refreshWatcher() {
         if (!store.hasScheduledAlarms()) {
+            if (awaitingBootFix) {
+                BootRecovery.record(this, if (phase == "triggered") "arrival_restored" else "no_schedules")
+                BootRecovery.clearNotice(this)
+            }
+            awaitingBootFix = false
             queued.clear()
             if (phase == "triggered") {
                 releaseGps()
@@ -161,35 +219,63 @@ class TripService : Service(), LocationListener {
         val eligible = store.scheduledAlarms().associateBy { it.id }
         pruneQueue(eligible)
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) startGps()
-        else if (phase != "triggered") stopMonitoring("permission")
+        else {
+            if (awaitingBootFix) BootRecovery.block(this, "precise_required")
+            awaitingBootFix = false
+            if (phase != "triggered") stopMonitoring("permission")
+        }
     }
 
     private fun startGps() {
-        startForeground(NOTICE, notification(false))
-        if (listening) {
-            emit("waiting")
-            return
-        }
-        fix = null
-        if (Build.VERSION.SDK_INT >= 31) {
-            val request = LocationRequest.Builder(1_000L)
-                .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
-                .setMaxUpdateDelayMillis(0L)
-                .build()
-            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
-        } else {
-            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
-        }
-        listening = true
+        promote()
+        if (!subscription.start {
+            mapGpsHandoff.startWatcher {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    val request = LocationRequest.Builder(1_000L)
+                        .setQuality(LocationRequest.QUALITY_HIGH_ACCURACY)
+                        .setMaxUpdateDelayMillis(0L)
+                        .build()
+                    locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, request, mainExecutor, this)
+                } else {
+                    locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, this)
+                }
+            }
+        }) return
+        lastCallbackMs = null
+        lastSampleMs = null
+        MonitoringLog.record(this, "gps_subscribed count=${subscription.count} requestedIntervalMs=1000")
         TripSession.service = this
         TripSession.monitoring = true
+        if (awaitingBootFix) {
+            val gpsEnabled = locations.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            BootRecovery.record(this, if (gpsEnabled) "gps_subscribed" else "gps_waiting_enabled")
+            android.util.Log.i(TAG, "Restauración: elegibles hoy=${store.scheduledAlarms().size}")
+        }
+        BootRecovery.clearNotice(this)
         heartbeat.run()
     }
 
     override fun onLocationChanged(location: Location) {
-        if (!listening || !fresh(location)) return
-        if (location.elapsedRealtimeNanos <= (fix?.elapsedRealtimeNanos ?: -1L)) return
+        if (!listening) return
+        val now = SystemClock.elapsedRealtime()
+        val interval = lastCallbackMs?.let { now - it }
+        lastCallbackMs = now
+        val reading = GpsReading(location.elapsedRealtimeNanos / 1_000_000L, location.accuracy)
+        val valid = fresh(location) && reading.elapsedMs > (lastReading?.elapsedMs ?: -1)
+        val previousSample = lastSampleMs
+        // Bound write frequency while capturing gaps immediately after a delayed callback.
+        if (previousSample == null || now - previousSample >= 30_000 || (interval ?: 0) >= 20_000) {
+            lastSampleMs = now
+            MonitoringLog.record(this, "gps_sample valid=$valid intervalMs=$interval ageMs=${reading.ageMs(now)} accuracyM=${reading.accuracyM} screenInteractive=${power.isInteractive}")
+        }
+        if (!valid) return
+        if (lastReading == null) MonitoringLog.record(this, "gps_first_fix accuracyM=${reading.accuracyM}")
+        lastReading = reading
         fix = location
+        if (awaitingBootFix) {
+            awaitingBootFix = false
+            BootRecovery.record(this, "gps_fix")
+        }
         try {
             val eligible = store.scheduledAlarms().associateBy { it.id }
             pruneQueue(eligible)
@@ -201,15 +287,19 @@ class TripService : Service(), LocationListener {
                             location.elapsedRealtimeNanos / 1_000_000L)) {
                         store.rearmAlarm(alarm.id)
                         claimed.remove(alarm.id)
+                        MonitoringLog.record(this, "geofence_rearmed")
                     }
                 } else if (location.accuracy <= radius / 2 && distance <= radius) {
-                    queued.putIfAbsent(alarm.id, alarm)
+                    if (queued.putIfAbsent(alarm.id, alarm) == null) {
+                        MonitoringLog.record(this, "geofence_entry queued=${queued.size}")
+                    }
                 }
             }
             dispatchQueued()
             emit("available", location)
         } catch (error: RuntimeException) {
             android.util.Log.e(TAG, "No se pudo evaluar la llegada", error)
+            MonitoringLog.record(this, "geofence_evaluation_error")
             emit("storage_error")
         }
     }
@@ -220,9 +310,15 @@ class TripService : Service(), LocationListener {
     }
 
     private fun dispatchQueued() {
-        if (phase != "idle") return
-        while (queued.isNotEmpty()) {
-            val alarm = queued.entries.first().value
+        if (phase != "idle" || pendingClose != null) return
+        if (queued.isEmpty() || !listening || !hasPreciseLocation(this) ||
+            !locations.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        ) return
+        val current = fix?.takeIf(::fresh)
+        while (true) {
+            val alarm = nextQueuedAlarm(queued, current?.accuracy) { candidate ->
+                distanceMeters(checkNotNull(current), candidate.destination)
+            } ?: return
             val id = store.startScheduled(alarm)
             queued.remove(alarm.id)
             if (id == null) continue
@@ -248,15 +344,19 @@ class TripService : Service(), LocationListener {
         // Keep the existing foreground notification as the service anchor. The arrival channel
         // is separate so toggling arrival notifications never suppresses the foreground notice.
         runCatching {
-            startForeground(NOTICE, notification(false))
+            promote()
             if (store.settings()["arrivalNotification"] != false) {
                 notifications.notify(ARRIVAL_NOTICE, notification(true))
             }
-        }.onFailure { android.util.Log.e(TAG, "No se pudo publicar la llegada", it) }
+        }.onFailure {
+            MonitoringLog.record(this, "arrival_notification_error")
+            android.util.Log.e(TAG, "No se pudo publicar la llegada", it)
+        }
         val token = "arrival:$id"
         AlertPlayback.start(this, token, sound, vibrate, toneUri) {
             if (phase == "triggered" && tripId == id) {
                 val audio = AlertPlayback.status(token)
+                MonitoringLog.record(this, "alert state=${audio?.get("audioState")} fallback=${audio?.get("fallback")} vibration=$vibrate volume=${audio?.get("alarmVolume")}")
                 TripSession.publish(TripSession.snapshot + ("alertAudio" to audio))
                 if (audio?.get("audioState") in setOf("focusDelayed", "focusDenied", "playing", "failed")) {
                     runCatching {
@@ -275,7 +375,10 @@ class TripService : Service(), LocationListener {
     }
 
     override fun onProviderEnabled(provider: String) {
-        if (listening) emit("waiting")
+        if (listening) {
+            if (awaitingBootFix) BootRecovery.record(this, "gps_subscribed")
+            emit("waiting")
+        }
     }
 
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
@@ -289,6 +392,7 @@ class TripService : Service(), LocationListener {
         if (!persisted) pendingClose = closing
         phase = next
         AlertPlayback.stop("arrival:$id")
+        MonitoringLog.record(this, "acknowledged persisted=$persisted subscribed=$listening")
         notifications.cancel(ARRIVAL_NOTICE)
         emit(if (persisted) gps else "storage_error")
         tripId = null
@@ -320,6 +424,11 @@ class TripService : Service(), LocationListener {
     private fun emit(gps: String, location: Location? = null, alarmId: Long? = null) {
         val target = destination
         val status = if (pendingClose != null) "storage_error" else gps
+        if (lastGpsState != status) {
+            lastGpsState = status
+            MonitoringLog.record(this, "gps_state state=$status")
+        }
+        refreshForegroundNotice()
         TripSession.publish(mapOf(
             "phase" to phase, "gps" to status, "name" to target?.name, "id" to tripId, "alarmId" to alarmId,
             "monitoring" to TripSession.monitoring,
@@ -330,6 +439,32 @@ class TripService : Service(), LocationListener {
             "distance" to location?.let { point -> target?.let { distanceMeters(point, it) } },
             "latitude" to location?.latitude, "longitude" to location?.longitude
         ))
+    }
+
+    private fun foregroundMessage(): String = when {
+        phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
+        !locations.isProviderEnabled(LocationManager.GPS_PROVIDER) -> "GPS apagado. Activa la ubicación del teléfono."
+        lastGpsState == "permission" -> "Revisa el permiso de ubicación precisa."
+        fix?.let(::fresh) == true -> "Alarmas programadas"
+        else -> "Esperando una ubicación GPS válida"
+    }
+
+    private fun promote() {
+        if (!foreground) {
+            startForeground(NOTICE, notification(false))
+            foreground = true
+            foregroundText = foregroundMessage()
+            MonitoringLog.record(this, "foreground_started")
+        } else refreshForegroundNotice()
+    }
+
+    private fun refreshForegroundNotice() {
+        if (!foreground) return
+        val message = foregroundMessage()
+        if (foregroundText == message) return
+        foregroundText = message
+        runCatching { notifications.notify(NOTICE, notification(false)) }
+            .onFailure { MonitoringLog.record(this, "foreground_notice_error") }
     }
 
     private fun notification(arrival: Boolean): Notification {
@@ -347,7 +482,7 @@ class TripService : Service(), LocationListener {
                     else -> "Detén la alarma al llegar."
                 }
                 phase == "triggered" -> "Llegada detectada. Puedes detener la alarma aquí."
-                else -> "Alarmas programadas"
+                else -> foregroundMessage()
             })
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -378,20 +513,24 @@ class TripService : Service(), LocationListener {
         }
         if (monitoringWakeLock?.isHeld == true) return
         runCatching {
-            monitoringWakeLock = getSystemService(PowerManager::class.java)
+            monitoringWakeLock = power
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GeoAlarm:monitoring")
                 .apply {
                     setReferenceCounted(false)
                     acquire()
                 }
-        }.onFailure { android.util.Log.w(TAG, "No se pudo mantener activo el monitoreo GPS", it) }
+        }.onFailure {
+            MonitoringLog.record(this, "wakelock_error")
+            android.util.Log.w(TAG, "No se pudo mantener activo el monitoreo GPS", it)
+        }
     }
 
     private fun releaseGps() {
         keepMonitoringAwake(false)
         clock.removeCallbacks(heartbeat)
-        runCatching { locations.removeUpdates(this) }
-        listening = false
+        if (listening) MonitoringLog.record(this, "gps_unsubscribed")
+        runCatching { subscription.stop { mapGpsHandoff.stopWatcher { locations.removeUpdates(this) } } }
+            .onFailure { MonitoringLog.record(this, "gps_unsubscribe_error") }
         fix = null
         TripSession.monitoring = false
     }
@@ -400,12 +539,20 @@ class TripService : Service(), LocationListener {
         val wasListening = listening
         releaseGps()
         if (wasListening || gps != "waiting") emit(gps)
+        foreground = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        MonitoringLog.record(this, "task_removed subscribed=$listening")
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         val hadGps = listening
+        foreground = false
+        MonitoringLog.record(this, "service_destroyed subscribed=$hadGps")
         releaseGps()
         tripId?.let { AlertPlayback.stop("arrival:$it") }
         notifications.cancel(ARRIVAL_NOTICE)

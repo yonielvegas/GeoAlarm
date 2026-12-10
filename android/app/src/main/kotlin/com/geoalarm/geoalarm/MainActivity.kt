@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     private val searchWorker = Executors.newSingleThreadExecutor()
     private val toneWorker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
+    private var mapLocations: MapLocationStream? = null
     private var locationRequest: CurrentLocationRequest? = null
     private var permissionCallback: (() -> Unit)? = null
     private var eventListener: ((Map<String, Any?>) -> Unit)? = null
@@ -35,6 +36,9 @@ class MainActivity : FlutterActivity() {
         if (TripSession.service == null) store.recoverInterrupted()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(messenger, "geoalarm/native").setMethodCallHandler(::handle)
+        val locations = MapLocationStream(getSystemService(LocationManager::class.java), handler, ::hasPreciseLocation)
+        mapLocations = locations
+        EventChannel(messenger, "geoalarm/map_location").setStreamHandler(locations)
         EventChannel(messenger, "geoalarm/trip").setStreamHandler(object : EventChannel.StreamHandler {
             override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
                 val listener: (Map<String, Any?>) -> Unit = { events.success(it) }
@@ -67,16 +71,30 @@ class MainActivity : FlutterActivity() {
     private fun hasPreciseLocation() =
         checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    private fun monitoringStatus(): Map<String, Boolean> {
-        val notifications = getSystemService(android.app.NotificationManager::class.java)
+    private fun monitoringStatus(): Map<String, Any?> {
+        val notifications = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
         val gps = getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER)
-        return mapOf(
+        val power = getSystemService(android.os.PowerManager::class.java)
+        val precise = hasPreciseLocation()
+        val background = hasBackgroundLocation(this)
+        val live = TripSession.service?.diagnostics().orEmpty()
+        val usableFix = live["gpsRecent"] == true && precise && gps
+        return live + mapOf(
+            "serviceRunning" to (live["serviceRunning"] == true),
+            "gpsSubscribed" to (live["gpsSubscribed"] == true),
+            "gpsHasFix" to (live["gpsHasFix"] == true),
+            "gpsRecent" to usableFix,
             "running" to TripSession.monitoring,
-            "ready" to (TripSession.monitoring && hasBackgroundLocation(this) && gps && notifications.areNotificationsEnabled()),
-            "location" to hasPreciseLocation(),
-            "gps" to getSystemService(LocationManager::class.java).isProviderEnabled(LocationManager.GPS_PROVIDER),
-            "notifications" to notifications.areNotificationsEnabled(),
-            "background" to hasBackgroundLocation(this)
+            "ready" to (usableFix && background && notifications),
+            "location" to precise,
+            "gps" to gps,
+            "notifications" to notifications,
+            "background" to background,
+            "eligibleAlarms" to runCatching { store.scheduledAlarms().size }.getOrNull(),
+            "batteryExempt" to power.isIgnoringBatteryOptimizations(packageName),
+            "batterySaver" to power.isPowerSaveMode,
+            "honor" to listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("HONOR", ignoreCase = true) },
+            "recovery" to BootRecovery.status(this),
         )
     }
 
@@ -131,6 +149,7 @@ class MainActivity : FlutterActivity() {
                     if (mode == "enable") withLocation(result) { withNotifications(result, update) } else update()
                 }
                 "monitoringStatus" -> result.success(monitoringStatus())
+                "exportMonitoringLog" -> result.success(MonitoringLog.export(this))
                 "openNotificationSettings" -> {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
@@ -151,6 +170,7 @@ class MainActivity : FlutterActivity() {
                     store.setSettings(call.arguments as Map<*, *>)
                     result.success(store.settings())
                 }
+                "requestMapLocationPermission" -> withLocation(result) { result.success(null) }
                 "locate" -> withLocation(result) { locate(result) }
                 "pickAndroidTone" -> pickTone(ANDROID_TONE, result, Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
                     .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
@@ -368,6 +388,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        mapLocations?.close()
         tonePicker?.success(null)
         tonePicker = null
         AlertPlayback.stop("tone")

@@ -16,6 +16,65 @@ class TripStoreScheduleTest {
 
     private fun open() = TripStore(context, databaseName) { date }
 
+    @Test
+    fun bootKeepsFutureSchedulesAndRestoresOnlyEligibleAlarms() {
+        val eligibleId = open().use { store ->
+            val eligible = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            val paused = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            store.setAlarmState(paused, "today")
+            store.save("alarms", null, destination, changes = mapOf("enabled" to true, "days" to 2))
+            val disabled = store.save("alarms", null, destination)
+            store.setAlarmState(disabled, "always")
+            store.start(destination)
+            eligible
+        }
+
+        open().use { store ->
+            assertTrue(store.hasScheduledAlarms())
+            store.recoverInterrupted()
+            assertEquals("cancelled", store.list("history").single()["phase"])
+            assertEquals(listOf(eligibleId), store.scheduledAlarms().map { it.id })
+            date = date.plusDays(1)
+            assertEquals(3, store.scheduledAlarms().size)
+        }
+    }
+
+    @Test
+    fun threeArrivalsRemainEligibleAfterEachAcknowledgmentAndAreDeduplicated() {
+        open().use { store ->
+            repeat(3) { index ->
+                store.save("alarms", null, destination.copy(name = "Destino $index"),
+                    changes = mapOf("enabled" to true))
+            }
+            val alarms = store.scheduledAlarms()
+            for ((index, alarm) in alarms.withIndex()) {
+                val arrival = checkNotNull(store.startScheduled(alarm))
+                alarms.getOrNull(index + 1)?.let { assertNull(store.startScheduled(it)) }
+                assertTrue(store.transition(arrival, "triggered", "completed"))
+                assertNull(store.startScheduled(alarm))
+            }
+            assertEquals(3, store.list("history").count { it["phase"] == "completed" })
+        }
+    }
+
+    @Test
+    fun pendingRealArrivalSurvivesBootWithNoEnabledSchedules() {
+        val id = open().use { store ->
+            val alarmId = store.save("alarms", null, destination, changes = mapOf("enabled" to true))
+            val arrival = checkNotNull(store.startScheduled(store.scheduledAlarms().single()))
+            store.setAlarmState(alarmId, "always")
+            arrival
+        }
+
+        open().use { store ->
+            store.recoverInterrupted()
+            assertFalse(store.hasScheduledAlarms())
+            assertTrue(store.hasPendingArrival())
+            assertTrue(store.transition(id, "triggered", "completed"))
+            assertFalse(store.hasPendingArrival())
+        }
+    }
+
     @After
     fun removeTestDatabase() {
         context.deleteDatabase(databaseName)
@@ -26,11 +85,14 @@ class TripStoreScheduleTest {
         val expected = open().use { writer ->
             val rows = (0..4).map { index ->
                 writer.saveAlarm(null, destination.copy(name = "Parada $index", radius = 300.0 + index * 100), mapOf(
+                    "destinationLabel" to "Ubicación $index",
                     "days" to (1 shl index), "sound" to (index % 2 == 0), "vibration" to (index % 2 != 0),
                 ))
             }
             val id = rows.first().getValue("id") as Long
-            writer.setAlarmState(id, "enable")
+            assertTrue(rows.all { it["enabled"] == true })
+            val otherIds = rows.drop(1).map { it.getValue("id") as Long }
+            otherIds.forEach { writer.setAlarmState(it, "always") }
             open().use { monitor ->
                 val queued = monitor.scheduledAlarms().single()
                 val edited = writer.saveAlarm(id, destination.copy(name = "Parada editada", radius = 900.0),
@@ -46,7 +108,7 @@ class TripStoreScheduleTest {
                 assertFalse(current.sound)
                 assertNotNull(monitor.startScheduled(current))
                 assertEquals(edited["name"], writer.list("history").single()["name"])
-                rows.drop(1) + edited
+                writer.list("alarms")
             }
         }
         open().use { store ->
@@ -59,7 +121,7 @@ class TripStoreScheduleTest {
     @Test
     fun missingIdAndInvalidConfigurationDoNotCreateOrAlterAlarms() {
         open().use { store ->
-            val saved = store.saveAlarm(null, destination, emptyMap<String, Any>())
+            val saved = store.saveAlarm(null, destination, mapOf("destinationLabel" to "Parada"))
             val id = saved.getValue("id") as Long
             val missing = runCatching { store.saveAlarm(id + 1, destination, emptyMap<String, Any>()) }
             assertTrue(missing.isFailure)
@@ -72,10 +134,50 @@ class TripStoreScheduleTest {
     }
 
     @Test
+    fun newAlarmsRequireIndependentTrimmedNameAndDestination() {
+        open().use { store ->
+            val invalidInputs = listOf(
+                destination.copy(name = "") to mapOf("destinationLabel" to "Parada"),
+                destination.copy(name = "  ") to mapOf("destinationLabel" to "  "),
+                destination to emptyMap(),
+                destination to mapOf("destinationLabel" to null),
+                destination to mapOf("destinationLabel" to 123),
+                destination to mapOf("destinationLabel" to "  \t "),
+            )
+            for ((point, fields) in invalidInputs) {
+                val error = runCatching { store.saveAlarm(null, point, fields) }.exceptionOrNull()
+                assertTrue(error is IllegalArgumentException)
+            }
+            assertTrue(store.list("alarms").isEmpty())
+
+            val saved = store.saveAlarm(null, destination.copy(name = "  Aviso  "),
+                mapOf("destinationLabel" to "  Parada  "))
+            assertEquals("Aviso", saved["name"])
+            assertEquals("Parada", saved["destinationLabel"])
+            assertEquals(true, saved["enabled"])
+        }
+    }
+
+    @Test
+    fun legacyAlarmWithoutDestinationCanBeEditedAndFavorited() {
+        open().use { store ->
+            val id = store.save("alarms", null, destination, changes = mapOf("enabled" to false))
+            val edited = store.saveAlarm(id, destination.copy(name = "Editada"), emptyMap<String, Any>())
+            assertEquals(id, edited["id"])
+            assertEquals(false, edited["enabled"])
+            assertNull(edited["destinationLabel"])
+            val favorite = store.setFavorite(id, true)
+            assertEquals(true, favorite["favorite"])
+            assertEquals("Editada", favorite["name"])
+            assertNull(favorite["destinationLabel"])
+        }
+    }
+
+    @Test
     fun partialUpdatesAndPauseModesPersistAcrossReopen() {
         val id = open().use { store ->
             val alarmId = store.save("alarms", null, destination, changes = mapOf(
-                "days" to 3, "favorite" to true, "sound" to false, "vibration" to false,
+                "enabled" to false, "days" to 3, "favorite" to true, "sound" to false, "vibration" to false,
                 "destinationLabel" to "Panama Oeste",
             ))
             assertEquals(false, store.list("alarms").single()["enabled"])

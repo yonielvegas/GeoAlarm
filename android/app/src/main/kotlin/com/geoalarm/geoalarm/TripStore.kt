@@ -145,7 +145,15 @@ internal class TripStore(
 
     fun saveAlarm(id: Long?, destination: Destination, changes: Map<*, *>): Map<String, Any?> =
         writeConfirmedAlarm {
-            save("alarms", id, destination, changes = changes)
+            if (id == null) {
+                val name = destination.name.trim()
+                val label = (changes["destinationLabel"] as? String)?.trim()
+                require(name.isNotEmpty()) { "Introduce el nombre de la alarma" }
+                require(!label.isNullOrEmpty()) { "Introduce el destino" }
+                save("alarms", null, destination.copy(name = name), changes = changes + ("destinationLabel" to label))
+            } else {
+                save("alarms", id, destination, changes = changes)
+            }
         }
 
     fun setFavorite(id: Long, favorite: Boolean): Map<String, Any?> = writeConfirmedAlarm {
@@ -193,7 +201,13 @@ internal class TripStore(
         }
         if (table == "alarms") {
             val now = System.currentTimeMillis()
-            if (id == null) values.put("createdAt", now)
+            if (id == null) {
+                values.put("createdAt", now)
+                values.put("enabled", true)
+            } else {
+                values.remove("latitude")
+                values.remove("longitude")
+            }
             values.put("updatedAt", now)
             for (field in listOf("enabled", "favorite", "sound", "vibration")) {
                 if (changes.containsKey(field)) {
@@ -251,6 +265,10 @@ internal class TripStore(
 
     fun hasScheduledAlarms(): Boolean = readableDatabase.rawQuery(
         "SELECT 1 FROM alarms WHERE enabled = 1 AND days <> 0 LIMIT 1", null,
+    ).use { it.moveToFirst() }
+
+    fun hasPendingArrival(): Boolean = readableDatabase.rawQuery(
+        "SELECT 1 FROM history WHERE phase = 'triggered' AND simulated = 0 LIMIT 1", null,
     ).use { it.moveToFirst() }
 
     fun scheduledAlarms(): List<ScheduledAlarm> {

@@ -27,14 +27,37 @@ class _App extends ConsumerWidget {
       useMaterial3: true,
       appBarTheme: const AppBarTheme(
         centerTitle: false,
+        toolbarHeight: 52,
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)),
       ),
-      navigationBarTheme: const NavigationBarThemeData(height: 72),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      iconButtonTheme: const IconButtonThemeData(
+        style: ButtonStyle(
+          iconSize: WidgetStatePropertyAll(20),
+          minimumSize: WidgetStatePropertyAll(Size.square(48)),
+          padding: WidgetStatePropertyAll(EdgeInsets.all(8)),
+        ),
+      ),
+      listTileTheme: const ListTileThemeData(
+        minVerticalPadding: 4,
+        horizontalTitleGap: 10,
+        contentPadding: EdgeInsets.symmetric(horizontal: 8),
+      ),
+      chipTheme: const ChipThemeData(
+        padding: EdgeInsets.zero,
+        labelPadding: EdgeInsets.symmetric(horizontal: 6),
+      ),
+      navigationBarTheme: const NavigationBarThemeData(height: 64),
       bottomSheetTheme: const BottomSheetThemeData(showDragHandle: true),
     );
 

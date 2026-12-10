@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'glass.dart';
 import 'native.dart';
 
 class ArrivalHistory extends StatelessWidget {
@@ -53,10 +54,8 @@ class ArrivalHistory extends StatelessWidget {
               ),
             ),
           ),
-          Material(
-            clipBehavior: Clip.antiAlias,
-            borderRadius: BorderRadius.circular(16),
-            color: Theme.of(context).colorScheme.surface.withValues(alpha: .88),
+          GlassCard(
+            padding: EdgeInsets.zero,
             child: Column(
               children: [for (final row in group.value) _ArrivalRow(row: row)],
             ),
@@ -91,6 +90,14 @@ String _dateLabel(DateTime? date) => date == null
     ? 'Fecha de activación desconocida'
     : '${date.day} de ${_months[date.month - 1]} de ${date.year}';
 
+String _localTimeLabel(DateTime activation) {
+  String twoDigits(int value) => value.toString().padLeft(2, '0');
+  final hour = (activation.hour + 11) % 12 + 1;
+  final period = activation.hour < 12 ? 'AM' : 'PM';
+  return '${twoDigits(hour)}:${twoDigits(activation.minute)}:'
+      '${twoDigits(activation.second)} $period';
+}
+
 class _ArrivalRow extends StatelessWidget {
   const _ArrivalRow({required this.row});
 
@@ -102,10 +109,7 @@ class _ArrivalRow extends StatelessWidget {
     final activation = _activation(row);
     final time = activation == null
         ? 'Hora de activación desconocida'
-        : MaterialLocalizations.of(context).formatTimeOfDay(
-            TimeOfDay.fromDateTime(activation),
-            alwaysUse24HourFormat: true,
-          );
+        : _localTimeLabel(activation);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
