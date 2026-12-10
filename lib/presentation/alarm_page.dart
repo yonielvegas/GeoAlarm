@@ -1658,6 +1658,31 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                             _ => 'Sin datos',
                           }}',
                         ),
+                      if (status['fullScreenAllowed']
+                          case final bool allowed) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          allowed
+                              ? 'Pantalla de alarma: permitida por Android'
+                              : 'Pantalla de alarma: acceso no concedido',
+                        ),
+                        if (!allowed) ...[
+                          const Text(
+                            'Permite pantalla completa para mostrar la alarma '
+                            'sobre el bloqueo. También se puede detener desde '
+                            'la notificación de llegada.',
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => _run(() async {
+                                    await Native.send('openFullScreenSettings');
+                                  }),
+                            icon: const Icon(Icons.fullscreen),
+                            label: const Text('Permitir pantalla de alarma'),
+                          ),
+                        ],
+                      ],
                       if (status['honor'] == true) ...[
                         const SizedBox(height: 8),
                         const Text(
