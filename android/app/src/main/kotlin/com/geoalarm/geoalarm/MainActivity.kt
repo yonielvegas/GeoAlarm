@@ -89,6 +89,7 @@ class MainActivity : FlutterActivity() {
             "location" to precise,
             "gps" to gps,
             "notifications" to notifications,
+            "fullScreenAllowed" to ArrivalAlarmActivity.fullScreenAllowed(this),
             "background" to background,
             "eligibleAlarms" to runCatching { store.scheduledAlarms().size }.getOrNull(),
             "batteryExempt" to power.isIgnoringBatteryOptimizations(packageName),
@@ -150,6 +151,13 @@ class MainActivity : FlutterActivity() {
                 }
                 "monitoringStatus" -> result.success(monitoringStatus())
                 "exportMonitoringLog" -> result.success(MonitoringLog.export(this))
+                "openFullScreenSettings" -> {
+                    val opened = Build.VERSION.SDK_INT >= 34 && runCatching {
+                        startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            android.net.Uri.fromParts("package", packageName, null)))
+                    }.isSuccess
+                    result.success(opened)
+                }
                 "openNotificationSettings" -> {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))

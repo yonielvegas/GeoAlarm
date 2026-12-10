@@ -1,0 +1,7 @@
+<resources>
+    <string name="arrival_brand">GeoAlarm</string>
+    <string name="arrival_active">Alarma activa</string>
+    <string name="arrival_nearby">Destino cercano</string>
+    <string name="arrival_distance">A %1$d m del destino</string>
+    <string name="arrival_stop">Detener alarma</string>
+</resources>

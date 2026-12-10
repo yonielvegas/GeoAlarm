@@ -134,7 +134,26 @@ void main() {
     expect(selectedLabel.overflow, TextOverflow.ellipsis);
     await tap(find.byTooltip('Guardar alarma'));
     expect(find.byType(Form), findsOneWidget);
+    final draftName = find.widgetWithText(TextFormField, 'Nombre de la alarma');
+    final draftDestination = find.widgetWithText(TextFormField, 'Destino');
+    await tester.enterText(draftName, 'Mi alarma');
+    await tester.enterText(draftDestination, 'Mi parada');
     await tap(find.text('Cancelar'));
+    await tap(find.text('Continuar editando'));
+    expect(
+      tester.widget<TextFormField>(draftName).controller!.text,
+      'Mi alarma',
+    );
+    expect(
+      tester.widget<TextFormField>(draftDestination).controller!.text,
+      'Mi parada',
+    );
+    expect(writes, isEmpty);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tap(find.text('Descartar'));
+    expect(find.byType(Form), findsNothing);
     expect(writes, isEmpty);
     expect(find.text('Manualmente'), findsOneWidget);
     expect(find.byIcon(Icons.pin_drop_outlined), findsOneWidget);

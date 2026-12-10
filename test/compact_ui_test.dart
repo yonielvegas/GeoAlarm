@@ -16,14 +16,17 @@ const _alarm = {
   'favorite': true,
 };
 
-void _mockNative(WidgetTester tester) {
+void _mockNative(WidgetTester tester, {List<String>? calls}) {
   const channel = MethodChannel('geoalarm/native');
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(channel, (call) async {
+    calls?.add(call.method);
     return switch (call.method) {
       'list' when call.arguments['kind'] == 'alarms' => [_alarm],
       'list' => [],
-      'settings' || 'snapshot' || 'monitoringStatus' => <String, Object?>{},
+      'settings' || 'snapshot' => <String, Object?>{},
+      'monitoringStatus' => {'fullScreenAllowed': false},
+      'openFullScreenSettings' => null,
       _ => throw MissingPluginException(call.method),
     };
   });
@@ -45,7 +48,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    _mockNative(tester);
+    final calls = <String>[];
+    _mockNative(tester, calls: calls);
 
     await tester.pumpWidget(const GeoAlarmApp());
     await tester.pumpAndSettle();
@@ -77,6 +81,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Notificación de llegada'));
     expect(find.text('Notificación de llegada').hitTestable(), findsOneWidget);
+    final permission = find.text('Permitir pantalla de alarma');
+    await tester.ensureVisible(permission);
+    expect(permission.hitTestable(), findsOneWidget);
+    await tester.tap(permission);
+    await tester.pumpAndSettle();
+    expect(calls, contains('openFullScreenSettings'));
     expect(tester.takeException(), isNull);
   });
 }

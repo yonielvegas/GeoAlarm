@@ -131,3 +131,7 @@ Socrates (rol Ohm) recibió #22 y #25; Helmholtz (rol Meitner), #23; Noether (ro
 Socrates entregó Glass y tarjetas (#22/PR #28, #25/PR #31). Helmholtz entregó las altas habilitadas y coordenadas protegidas (#23/PR #27). Noether entregó Inicio y hora local (#24/PR #30, #26/PR #29). Erdos revisó la candidata y verificó las correcciones de duplicados, atribución y legibilidad a 320 dp. Codex integró, resolvió los solapamientos, ajustó las aserciones de favorito y el fixture de arranque, y verificó las capturas. Evidencias de código en b5c2904, b421de6, 2177829, b59c85b y 458ec70.
 
 Herramientas usadas: GitHub MCP, Git, Flutter/Dart, Gradle, ADB y apksigner. Candidata 6d35422 en test/geoalarm-0.3.1. Pasaron formato, análisis, 28 Flutter, 6 de integración y 22 Android instrumentadas. Un fallo de captura por desconexión del emulador se recuperó mediante widgets headless con Roboto e iconos Material. El APK conserva paquete y certificado. La revisión física de 0.3.1 queda pendiente; main no fue integrada.
+
+## 2026-12-10 13:22 -05:00 · Inicio de #34
+
+Codex confirmó main en 7be455a, el PR #35 integrado y cero PR abiertos. Consultó #34 con GitHub MCP y la documentación Android 14 sobre FullScreenIntent. Hooke recibió el formulario y el espaciado Flutter, Avicenna la Activity nativa y su vínculo con TripService, y Ptolemy las regresiones Android. Se separaron los worktrees; las pruebas y el merge se referenciarán en el PR de la issue.
