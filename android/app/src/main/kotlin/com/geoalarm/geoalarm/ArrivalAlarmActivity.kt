@@ -177,7 +177,7 @@ class ArrivalAlarmActivity : Activity() {
             format12Hour = "h:mm a"
             format24Hour = "HH:mm"
             gravity = Gravity.CENTER
-        }, 20)
+        }, 20, LinearLayout.LayoutParams.MATCH_PARENT)
         add(TextClock(this).apply {
             val datePattern = android.text.format.DateFormat.getBestDateTimePattern(
                 resources.configuration.locales[0], "EEEEdMMMM",
