@@ -10,9 +10,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
@@ -25,6 +27,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -41,6 +44,22 @@ class ArrivalAlarmActivity : Activity() {
     private lateinit var destination: TextView
     private lateinit var distance: TextView
     private lateinit var indicator: TextView
+    private val palette by lazy {
+        val setting = runCatching { TripStore(this).use { it.settings()["theme"] } }.getOrNull()
+        val dark = when (setting) {
+            "light" -> false
+            "dark" -> true
+            else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        if (dark) AlarmPalette(
+            0xFF101820.toInt(), 0xFF172431.toInt(), 0xFF24384D.toInt(),
+            0xFF425469.toInt(), 0xFFF0F4F8.toInt(), 0xFFB4C0CF.toInt(), 0xFF326DAE.toInt(), true,
+        ) else AlarmPalette(
+            0xFFEEF2F7.toInt(), 0xFFDFE8F3.toInt(), 0xFFD4E3F4.toInt(),
+            0xFFBDCEE2.toInt(), 0xFF172334.toInt(), 0xFF52647A.toInt(), 0xFF2563A6.toInt(), false,
+        )
+    }
     private val refresh = object : Runnable {
         override fun run() {
             if (renderArrival()) clock.postDelayed(this, 1000)
@@ -64,6 +83,10 @@ class ArrivalAlarmActivity : Activity() {
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
 
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = if (!palette.lightSystemIcons) {
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        } else 0
         setContentView(buildScreen())
         renderArrival()
     }
@@ -121,7 +144,7 @@ class ArrivalAlarmActivity : Activity() {
             isFillViewport = true
             fitsSystemWindows = true
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-                Color.rgb(9, 19, 39), Color.rgb(25, 55, 92), Color.rgb(8, 20, 42),
+                palette.background, palette.backgroundEnd,
             ))
         }
         val layout = LinearLayout(this).apply {
@@ -137,42 +160,68 @@ class ArrivalAlarmActivity : Activity() {
             })
         }
 
-        layout.addView(ImageView(this).apply {
-            setImageResource(R.mipmap.ic_launcher)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(60), dp(60)))
-        add(label(19f, bold = true).apply { setText(R.string.arrival_brand) }, 10)
+        add(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(ImageView(context).apply {
+                setImageResource(R.mipmap.ic_launcher)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(label(23f, bold = true).apply { setText(R.string.arrival_brand) },
+                LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        })
         add(TextClock(this).apply {
-            textSize = 52f
-            setTextColor(Color.WHITE)
+            textSize = 64f
+            setTextColor(palette.foreground)
             format12Hour = "h:mm a"
             format24Hour = "HH:mm"
             gravity = Gravity.CENTER
-        }, 12)
+        }, 20)
+        add(TextClock(this).apply {
+            val datePattern = android.text.format.DateFormat.getBestDateTimePattern(
+                resources.configuration.locales[0], "EEEEdMMMM",
+            )
+            format12Hour = datePattern
+            format24Hour = datePattern
+            textSize = 16f
+            setTextColor(palette.secondary)
+            gravity = Gravity.CENTER
+        }, 2)
         indicator = label(16f, bold = true).apply {
             setText(R.string.arrival_active)
             setPadding(dp(14), dp(7), dp(14), dp(7))
-            background = pill(Color.rgb(43, 76, 116))
+            background = pill(palette.surface, border = true)
         }
         add(indicator, 18)
         add(label(15f).apply {
             setText(R.string.arrival_nearby)
-            setTextColor(Color.rgb(181, 207, 236))
+            setTextColor(palette.secondary)
         }, 18)
         destination = label(30f, bold = true)
         add(destination, 6)
         distance = label(18f)
         add(distance, 6)
-        add(label(17f, bold = true).apply { text = "Desliza para detener" }, 26)
-        add(SeekBar(this).apply {
+        val slider = FrameLayout(this).apply {
+            background = pill(palette.surface, radius = 36, border = true)
+            elevation = dp(3).toFloat()
+        }
+        slider.addView(SeekBar(this).apply {
             max = 100
             splitTrack = false
-            minHeight = dp(56)
+            minHeight = dp(72)
             contentDescription = "Desliza para detener"
-            progressTintList = ColorStateList.valueOf(Color.rgb(153, 207, 252))
-            thumbTintList = progressTintList
-            background = pill(Color.rgb(43, 76, 116))
-            setPadding(dp(24), 0, dp(24), 0)
+            val thumbSize = dp(60)
+            thumb = LayerDrawable(arrayOf(
+                pill(palette.action, radius = 30).apply { setSize(thumbSize, thumbSize) },
+                requireNotNull(context.getDrawable(R.drawable.arrival_slider_chevron)),
+            )).apply {
+                setLayerSize(1, dp(28), dp(28))
+                setLayerGravity(1, Gravity.CENTER)
+            }
+            thumbOffset = thumbSize / 2
+            progressTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            progressBackgroundTintList = progressTintList
+            setPadding(dp(36), 0, dp(36), 0)
             var gestureId: Long? = null
             var released = false
             setOnTouchListener { slider, event ->
@@ -201,11 +250,22 @@ class ArrivalAlarmActivity : Activity() {
                     gestureId = null
                 }
             })
-        }, 6, LinearLayout.LayoutParams.MATCH_PARENT)
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        slider.addView(label(16f, bold = true).apply {
+            text = "Desliza para detener"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER_VERTICAL).apply {
+            marginStart = dp(76)
+            marginEnd = dp(12)
+        })
+        slider.getChildAt(0).bringToFront()
+        slider.minimumHeight = dp(72)
+        add(slider, 26, LinearLayout.LayoutParams.MATCH_PARENT)
         add(Button(this).apply {
             text = "Detener sin deslizar"
             isAllCaps = false
-            setTextColor(Color.rgb(181, 207, 236))
+            setTextColor(palette.secondary)
             minHeight = dp(48)
             background = RippleDrawable(ColorStateList.valueOf(0x3375b1e8),
                 pill(Color.TRANSPARENT), pill(Color.WHITE))
@@ -217,14 +277,20 @@ class ArrivalAlarmActivity : Activity() {
     private fun label(size: Float, bold: Boolean = false) = TextView(this).apply {
         textSize = size
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
+        setTextColor(palette.foreground)
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
-    private fun pill(color: Int) = GradientDrawable().apply {
+    private fun pill(color: Int, radius: Int = 24, border: Boolean = false) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = dp(24).toFloat()
+        cornerRadius = dp(radius).toFloat()
+        if (border) setStroke(dp(1), palette.border)
     }
+
+    private data class AlarmPalette(
+        val background: Int, val backgroundEnd: Int, val surface: Int, val border: Int,
+        val foreground: Int, val secondary: Int, val action: Int, val lightSystemIcons: Boolean,
+    )
 
     private fun dp(value: Int) = (resources.displayMetrics.density * value).roundToInt()
 
