@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geoalarm/main.dart';
 import 'package:geoalarm/presentation/alarm_cards.dart';
+import 'package:geoalarm/presentation/glass.dart';
 
 void main() {
   testWidgets('Guardar conserva el formulario tras un error y edita el ID', (
@@ -342,7 +343,7 @@ void main() {
             ),
           )
           .color,
-      const Color(0xffff173d),
+      GlassTheme.favorite(tester.element(removeFavorite)),
     );
     await tap(find.text('Inicio'));
     expect(find.byTooltip('Quitar de favoritos'), findsNothing);
