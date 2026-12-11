@@ -171,7 +171,8 @@ class ArrivalAlarmActivity : Activity() {
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         })
         add(TextClock(this).apply {
-            textSize = 64f
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(32, 64, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(palette.foreground)
             format12Hour = "h:mm a"
             format24Hour = "HH:mm"

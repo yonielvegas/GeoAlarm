@@ -35,6 +35,7 @@ class _App extends ConsumerWidget {
           foregroundColor: colors.onSurface,
           titleTextStyle: TextStyle(
             color: colors.onSurface,
+            fontFamily: 'Roboto',
             fontSize: 24,
             fontWeight: FontWeight.w600,
           ),
