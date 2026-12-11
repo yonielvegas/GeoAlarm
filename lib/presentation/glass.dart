@@ -4,10 +4,39 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 
 abstract final class GlassTheme {
-  static const midnight = Color(0xff061125);
-  static const ambient = Color(0xff183965);
-  static const elevated = Color(0xff41658c);
-  static const action = Color(0xff93c5fd);
+  static ColorScheme scheme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    return ColorScheme.fromSeed(
+      seedColor: const Color(0xff2563a6),
+      brightness: brightness,
+    ).copyWith(
+      surface: dark ? const Color(0xff101820) : const Color(0xffeef2f7),
+      surfaceContainerLow: dark
+          ? const Color(0xff172431)
+          : const Color(0xffdfe8f3),
+      surfaceContainer: dark
+          ? const Color(0xff243240)
+          : const Color(0xfff8fafd),
+      surfaceContainerHigh: dark ? const Color(0xff2d4052) : Colors.white,
+      onSurface: dark ? const Color(0xfff0f4f8) : const Color(0xff172334),
+      onSurfaceVariant: dark
+          ? const Color(0xffb4c0cf)
+          : const Color(0xff52647a),
+      outline: dark ? const Color(0xff8394a8) : const Color(0xff718398),
+      outlineVariant: dark ? const Color(0xff425469) : const Color(0xffcfd9e5),
+      primary: dark ? const Color(0xff86b8ef) : const Color(0xff2563a6),
+      onPrimary: dark ? const Color(0xff142739) : Colors.white,
+      secondaryContainer: dark
+          ? const Color(0xff254969)
+          : const Color(0xffcbdff5),
+      onSecondaryContainer: dark
+          ? const Color(0xfff0f4f8)
+          : const Color(0xff173657),
+    );
+  }
+
+  static Color favorite(BuildContext context) =>
+      isDark(context) ? const Color(0xffff385b) : const Color(0xffe11d48);
 
   static bool isDark(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark;
@@ -20,19 +49,13 @@ class GlassBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = GlassTheme.isDark(context);
+    final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: RadialGradient(
-          center: const Alignment(-.72, -.75),
-          radius: 1.28,
-          colors: dark
-              ? const [
-                  Color(0xff355c89),
-                  GlassTheme.ambient,
-                  GlassTheme.midnight,
-                ]
-              : const [Color(0xfff9fcff), Color(0xffccdef6), Color(0xff9bb9df)],
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colors.surfaceContainerLow, colors.surface],
         ),
       ),
       child: SizedBox.expand(child: child),
@@ -56,24 +79,17 @@ class GlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = GlassTheme.isDark(context);
+    final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(elevated ? 20 : 16);
-    final colors = dark
-        ? elevated
-              ? const [Color(0xf5406289), Color(0xf51a3254)]
-              : const [Color(0xa03a5e87), Color(0x99102542)]
-        : elevated
-        ? const [Color(0xfff2f8ff), Color(0xf5d8e8fb)]
-        : const [Color(0xb8ffffff), Color(0x90dceaff)];
+    final fill = elevated
+        ? scheme.surfaceContainerHigh
+        : scheme.surfaceContainer;
+    final colors = [fill.withValues(alpha: .96), fill.withValues(alpha: .88)];
     final surface = DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: BoxDecoration(
         borderRadius: radius,
-        border: Border.all(
-          color: dark
-              ? Color(elevated ? 0x99b8dcff : 0x55b8dcff)
-              : Color(elevated ? 0xe0ffffff : 0xbbffffff),
-        ),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -94,8 +110,8 @@ class GlassCard extends StatelessWidget {
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: Color(elevated ? 0x55030d1b : 0x18030d1b),
-            blurRadius: elevated ? 22 : 8,
+            color: scheme.shadow.withValues(alpha: elevated ? .14 : .08),
+            blurRadius: elevated ? 16 : 8,
             offset: Offset(0, elevated ? 8 : 3),
           ),
         ],
@@ -104,7 +120,7 @@ class GlassCard extends StatelessWidget {
         borderRadius: radius,
         child: blur
             ? BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
                 child: surface,
               )
             : surface,
@@ -126,9 +142,7 @@ Future<T?> showGlassDialog<T>({
     child: Theme(
       data: Theme.of(context).copyWith(
         dialogTheme: DialogThemeData(
-          backgroundColor: GlassTheme.isDark(context)
-              ? GlassTheme.elevated
-              : const Color(0xffedf5ff),
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
           surfaceTintColor: Colors.transparent,
           shadowColor: const Color(0xaa030d1b),
         ),
@@ -153,5 +167,28 @@ class GlassNavigationBar extends StatelessWidget {
       ),
       child: child,
     ),
+  );
+}
+
+class GlassSectionHeading extends StatelessWidget {
+  const GlassSectionHeading({required this.title, super.key});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.primary,
+          borderRadius: BorderRadius.circular(2),
+        ),
+        child: const SizedBox(width: 3, height: 16),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+      ),
+    ],
   );
 }

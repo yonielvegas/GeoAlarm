@@ -60,7 +60,9 @@ void main() {
       }
       expect(
         tester.widget<Icon>(find.byIcon(Icons.favorite)).color,
-        const Color(0xffff173d),
+        brightness == Brightness.dark
+            ? const Color(0xffff385b)
+            : const Color(0xffe11d48),
       );
       expect(find.byIcon(Icons.favorite_border), findsOneWidget);
       expect(find.byType(Switch), findsNothing);

@@ -346,18 +346,29 @@ class TripService : Service(), LocationListener {
         arrivalLabel = label?.takeIf { it.isNotBlank() } ?: target.name
         phase = "triggered"
         TripSession.service = this
-        emit(gps, alarmId = alarmId)
-        // Keep the existing foreground notification as the service anchor. The arrival channel
-        // is separate so toggling arrival notifications never suppresses the foreground notice.
+        // Publish the urgent notice before refreshing the foreground monitoring notice.
         runCatching {
-            promote()
             if (store.settings()["arrivalNotification"] != false) {
-                val fullScreen = !restored && ArrivalAlarmActivity.fullScreenAllowed(this)
-                notifications.notify(ARRIVAL_NOTICE, notification(true, fullScreen))
+                val urgent = notification(true, fullScreen = !restored)
+                notifications.notify(ARRIVAL_NOTICE, urgent)
+                val importance = notifications.getNotificationChannel(ARRIVAL_CHANNEL)?.importance
+                val fullScreenAttached = urgent.fullScreenIntent != null
+                val enabled = notifications.areNotificationsEnabled()
+                val interactive = power.isInteractive
+                MonitoringLog.record(this, "arrival_notice submitted=true restored=$restored " +
+                    "fullScreen=$fullScreenAttached notifications=$enabled " +
+                    "channelImportance=$importance interactive=$interactive")
+            } else {
+                MonitoringLog.record(this, "arrival_notice disabled_by_preference")
             }
         }.onFailure {
             MonitoringLog.record(this, "arrival_notification_error")
             android.util.Log.e(TAG, "No se pudo publicar la llegada", it)
+        }
+        emit(gps, alarmId = alarmId)
+        runCatching { promote() }.onFailure {
+            MonitoringLog.record(this, "foreground_notice_error")
+            android.util.Log.e(TAG, "No se pudo actualizar el aviso de monitoreo", it)
         }
         val token = "arrival:$id"
         AlertPlayback.start(this, token, sound, vibrate, toneUri) {

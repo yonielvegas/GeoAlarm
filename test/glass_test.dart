@@ -4,6 +4,45 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:geoalarm/presentation/glass.dart';
 
 void main() {
+  test('Los textos del sistema Glass cumplen AA en ambos temas', () {
+    double contrast(Color first, Color second) {
+      final a = first.computeLuminance();
+      final b = second.computeLuminance();
+      return a >= b ? (a + .05) / (b + .05) : (b + .05) / (a + .05);
+    }
+
+    for (final brightness in Brightness.values) {
+      final scheme = GlassTheme.scheme(brightness);
+      final surfaces = [
+        scheme.surface,
+        scheme.surfaceContainerLow,
+        Color.alphaBlend(
+          scheme.surfaceContainer.withValues(alpha: .88),
+          scheme.surfaceContainerLow,
+        ),
+        Color.alphaBlend(
+          scheme.surfaceContainerHigh.withValues(alpha: .88),
+          scheme.surface,
+        ),
+      ];
+      for (final surface in surfaces) {
+        expect(contrast(scheme.onSurface, surface), greaterThanOrEqualTo(4.5));
+        expect(
+          contrast(scheme.onSurfaceVariant, surface),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+      expect(
+        contrast(scheme.onPrimary, scheme.primary),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrast(scheme.onSecondaryContainer, scheme.secondaryContainer),
+        greaterThanOrEqualTo(4.5),
+      );
+    }
+  });
+
   testWidgets('Glass elevado y modal caben con texto al 200%', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;

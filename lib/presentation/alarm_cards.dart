@@ -69,19 +69,37 @@ class _AlarmCardState extends State<AlarmCard> {
             child: Padding(
               padding: compact
                   ? EdgeInsets.only(right: index == 6 ? 0 : 3)
-                  : const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                letters[index],
-                style: TextStyle(
-                  fontSize: compact ? 11 : 15,
+                  : EdgeInsets.zero,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
                   color: widget.today == index && widget.activeToday
-                      ? active
+                      ? active.withValues(alpha: .14)
                       : scheduled(index)
-                      ? scheme.onSurface
-                      : scheme.onSurfaceVariant,
-                  fontWeight: scheduled(index)
-                      ? FontWeight.w700
-                      : FontWeight.w400,
+                      ? scheme.surfaceContainerHigh
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    compact ? (index == 0 ? 0 : 2) : 4,
+                    2,
+                    compact ? 2 : 4,
+                    2,
+                  ),
+                  child: Text(
+                    letters[index],
+                    style: TextStyle(
+                      fontSize: compact ? 11 : 15,
+                      color: widget.today == index && widget.activeToday
+                          ? active
+                          : scheduled(index)
+                          ? scheme.onSurface
+                          : scheme.onSurfaceVariant,
+                      fontWeight: scheduled(index)
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -98,7 +116,7 @@ class _AlarmCardState extends State<AlarmCard> {
     icon: Icon(
       widget.favorite ? Icons.favorite : Icons.favorite_border,
       color: widget.favorite
-          ? const Color(0xffff173d)
+          ? GlassTheme.favorite(context)
           : Theme.of(context).colorScheme.onSurfaceVariant,
     ),
   );
@@ -133,7 +151,7 @@ class _AlarmCardState extends State<AlarmCard> {
       widget.name,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: theme.textTheme.titleSmall,
+      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -178,7 +196,7 @@ class _AlarmCardState extends State<AlarmCard> {
                             else
                               SizedBox(
                                 width: MediaQuery.textScalerOf(context)
-                                    .scale(84)
+                                    .scale(108)
                                     .clamp(0.0, constraints.maxWidth * .60)
                                     .toDouble(),
                                 child: Column(
