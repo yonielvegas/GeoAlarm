@@ -48,16 +48,19 @@ class ArrivalHistory extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
             child: Semantics(
               header: true,
-              child: Text(
-                _dateLabel(group.key),
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
+              child: GlassSectionHeading(title: _dateLabel(group.key)),
             ),
           ),
           GlassCard(
             padding: EdgeInsets.zero,
             child: Column(
-              children: [for (final row in group.value) _ArrivalRow(row: row)],
+              children: [
+                for (final (index, row) in group.value.indexed) ...[
+                  if (index > 0)
+                    const Divider(height: 1, indent: 12, endIndent: 12),
+                  _ArrivalRow(row: row),
+                ],
+              ],
             ),
           ),
         ],
@@ -105,6 +108,7 @@ class _ArrivalRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final name = row['name'] as String;
     final activation = _activation(row);
     final time = activation == null
@@ -112,19 +116,31 @@ class _ArrivalRow extends StatelessWidget {
         : _localTimeLabel(activation);
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
       child: Row(
         children: [
+          Icon(
+            Icons.place_outlined,
+            color: theme.colorScheme.primary,
+            size: 22,
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: Theme.of(context).textTheme.bodyLarge),
-                Text(time, style: Theme.of(context).textTheme.bodySmall),
+                Text(name, style: theme.textTheme.titleSmall),
+                Text(
+                  time,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
               ],
             ),
           ),
-          IconButton(
+          const SizedBox(width: 8),
+          IconButton.filledTonal(
             tooltip: 'Ver destino de $name en el mapa',
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: const Icon(Icons.map_outlined),

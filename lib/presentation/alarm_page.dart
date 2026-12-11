@@ -243,8 +243,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     } catch (_) {
       throw PlatformException(
         code: 'alarm_list_unverified',
-        message:
-            'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
+        message: 'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
       );
     }
   }
@@ -951,9 +950,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     final scheme = Theme.of(context).colorScheme;
     final viewport = MediaQuery.sizeOf(context);
     final mapHeight = (viewport.height * .54).clamp(220.0, 560.0).toDouble();
-    return ClipRRect(
+    return GlassCard(
       key: _mapKey,
-      borderRadius: BorderRadius.circular(20),
+      padding: EdgeInsets.zero,
+      elevated: true,
       child: SizedBox(
         height: mapHeight,
         child: FlutterMap(
@@ -1067,6 +1067,12 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: IconButton.filledTonal(
+                    style: IconButton.styleFrom(
+                      backgroundColor: scheme.surfaceContainerHigh,
+                      foregroundColor: scheme.onSurface,
+                      elevation: 3,
+                      side: BorderSide(color: scheme.outlineVariant),
+                    ),
                     tooltip: 'Abrir buscador',
                     onPressed: _busy
                         ? null
@@ -1081,6 +1087,12 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                 child: Padding(
                   padding: const EdgeInsets.all(8),
                   child: IconButton.filledTonal(
+                    style: IconButton.styleFrom(
+                      backgroundColor: scheme.surfaceContainerHigh,
+                      foregroundColor: scheme.onSurface,
+                      elevation: 3,
+                      side: BorderSide(color: scheme.outlineVariant),
+                    ),
                     tooltip: 'Centrar alarmas activas',
                     icon: const Icon(Icons.radar),
                     onPressed: () {
@@ -1157,8 +1169,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     child: GlassCard(elevated: highlighted, child: child),
   );
 
-  Widget _section(String title) =>
-      Text(title, style: Theme.of(context).textTheme.titleMedium);
+  Widget _section(String title) => GlassSectionHeading(title: title);
 
   Future<void> _confirmResult(Fields result) async {
     final point = _point(result);
@@ -1190,15 +1201,27 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     });
   }
 
-  static const _homeLocationStyle = ButtonStyle(
-    minimumSize: WidgetStatePropertyAll(Size.square(48)),
-    padding: WidgetStatePropertyAll(
-      EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-    ),
-  );
+  ButtonStyle _raisedControlStyle({bool emphasized = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    return OutlinedButton.styleFrom(
+      minimumSize: const Size.square(48),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      backgroundColor: emphasized
+          ? scheme.secondaryContainer
+          : scheme.surfaceContainerHigh,
+      disabledBackgroundColor: scheme.surfaceContainer,
+      foregroundColor: emphasized
+          ? scheme.onSecondaryContainer
+          : scheme.onSurface,
+      side: BorderSide(color: scheme.outlineVariant),
+      elevation: 2,
+      shadowColor: scheme.shadow.withValues(alpha: .30),
+    );
+  }
 
   Widget _locationButton() => OutlinedButton.icon(
-    style: _homeLocationStyle,
+    style: _raisedControlStyle(emphasized: true),
     onPressed: _busy || _locating ? null : _locate,
     icon: const Icon(Icons.my_location),
     label: Text(_locating ? 'Buscando ubicación…' : 'Mi ubicación'),
@@ -1305,7 +1328,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  style: _homeLocationStyle,
+                  style: _raisedControlStyle(),
                   onPressed: _busy ? null : _manual,
                   icon: const Icon(Icons.pin_drop_outlined),
                   label: const Text('Manualmente'),
@@ -1328,7 +1351,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      Text('${(draft['radius'] as num).round()} m'),
+                      Text(
+                        '${(draft['radius'] as num).round()} m',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
                   ),
                 ),
@@ -1391,9 +1417,10 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                                 _select(row);
                                 _revealMap();
                               },
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.favorite,
-                          color: Color(0xFFFF173D),
+                          size: 18,
+                          color: GlassTheme.favorite(context),
                         ),
                         label: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 160),
@@ -1527,6 +1554,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
           return [
             _section('Alertas y apariencia'),
             OutlinedButton.icon(
+              style: _raisedControlStyle(emphasized: true),
               onPressed: _busy ? null : _testAlarm,
               icon: const Icon(Icons.notifications_active_outlined),
               label: const Text('Probar alarma'),
@@ -1545,6 +1573,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                         ? null
                         : (value) => update({'sound': value}),
                   ),
+                  const Divider(height: 1),
                   SwitchListTile(
                     secondary: const Icon(Icons.vibration),
                     title: const Text('Vibración'),
@@ -1553,6 +1582,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                         ? null
                         : (value) => update({'vibration': value}),
                   ),
+                  const Divider(height: 1),
                   SwitchListTile(
                     secondary: const Icon(Icons.notifications_active_outlined),
                     title: const Text('Notificación de llegada'),
@@ -1564,6 +1594,7 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                         ? null
                         : (value) => update({'arrivalNotification': value}),
                   ),
+                  const Divider(height: 1),
                   DropdownButton<String>(
                     value: theme,
                     isExpanded: true,
@@ -1643,6 +1674,11 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          color: status['serviceRunning'] == true
+                              ? alarmStateColor(context, true)
+                              : Theme.of(context).colorScheme.onSurface,
+                        ),
                         status['serviceRunning'] == true
                             ? 'Servicio en ejecución'
                             : 'Servicio detenido',
