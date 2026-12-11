@@ -243,7 +243,8 @@ class _AlarmPageState extends ConsumerState<AlarmPage>
     } catch (_) {
       throw PlatformException(
         code: 'alarm_list_unverified',
-        message: 'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
+        message:
+            'No se pudieron verificar las alarmas guardadas. Inténtalo de nuevo.',
       );
     }
   }
