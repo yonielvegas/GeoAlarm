@@ -21,6 +21,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
+import android.text.TextPaint
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -170,9 +173,8 @@ class ArrivalAlarmActivity : Activity() {
             addView(label(23f, bold = true).apply { setText(R.string.arrival_brand) },
                 LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         })
-        add(TextClock(this).apply {
+        add(ArrivalTimeClock(this).apply {
             maxLines = 1
-            setAutoSizeTextTypeUniformWithConfiguration(32, 64, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
             setTextColor(palette.foreground)
             format12Hour = "h:mm a"
             format24Hour = "HH:mm"
@@ -187,7 +189,7 @@ class ArrivalAlarmActivity : Activity() {
             textSize = 16f
             setTextColor(palette.secondary)
             gravity = Gravity.CENTER
-        }, 2)
+        }, 8)
         indicator = label(16f, bold = true).apply {
             setText(R.string.arrival_active)
             setPadding(dp(14), dp(7), dp(14), dp(7))
@@ -331,5 +333,35 @@ class ArrivalAlarmActivity : Activity() {
                 putExtra(EXTRA_ID, occurrenceId)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }, PendingIntent.FLAG_IMMUTABLE)
+    }
+}
+
+
+private class ArrivalTimeClock(context: Context) : TextClock(context) {
+    private val measurePaint = TextPaint()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val preferred = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP, 64f, resources.displayMetrics,
+        )
+        val available = MeasureSpec.getSize(widthMeasureSpec) -
+            compoundPaddingLeft - compoundPaddingRight
+        val target = if (available > 1 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            measurePaint.set(paint)
+            measurePaint.textSize = preferred
+            val desired = Layout.getDesiredWidth(text, measurePaint)
+            if (desired > available - 1) preferred * (available - 1) / desired else preferred
+        } else {
+            preferred
+        }
+
+        // Measure WRAP_CONTENT only after the visible time has its final text size.
+        if (textSize != target) setTextSize(TypedValue.COMPLEX_UNIT_PX, target)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        requestLayout()
     }
 }
